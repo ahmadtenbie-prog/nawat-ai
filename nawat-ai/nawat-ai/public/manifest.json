@@ -1,0 +1,11 @@
+{
+  "name": "نواة AI — استوديو الذكاء الاصطناعي الشخصي",
+  "short_name": "نواة AI",
+  "description": "شات كلود + مساعد برمجي Claude Code + استوديو رندر Nano Banana 2.1",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#12100e",
+  "theme_color": "#df7638",
+  "dir": "rtl",
+  "lang": "ar"
+}
