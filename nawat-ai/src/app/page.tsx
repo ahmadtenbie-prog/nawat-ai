@@ -291,13 +291,30 @@ export default function HomePage() {
             const mapped: ChatThread[] = tData.threads.map((row: Record<string, unknown>) => ({
               id: String(row.id),
               title: String(row.title || "محادثة جديدة"),
-              model: String(row.model || "auto"),
+              model: String(row.model || "anthropic/claude-haiku-5.5"),
               createdBy: (row.created_by as "owner" | "assistant") || "owner",
               isPrivate: Boolean(row.is_private),
               messages: [],
               updatedAt: row.updated_at ? new Date(String(row.updated_at)).getTime() : Date.now(),
             }));
-            setThreads(mapped);
+            if (mapped.length > 0) {
+              setThreads(mapped);
+              // On refresh, if we are still on the empty initial thread, auto-restore the last opened or latest cloud thread!
+              if (activeThread.id === "thread-initial" && activeThread.messages.length === 0) {
+                const savedId =
+                  typeof window !== "undefined"
+                    ? window.localStorage.getItem("nawat_last_thread_id")
+                    : null;
+                const target =
+                  (savedId && mapped.find((t) => t.id === savedId)) || mapped[0];
+                if (target) {
+                  const msgs = await loadCloudThreadMessages(target.id);
+                  if (active) {
+                    setActiveThread({ ...target, messages: msgs || [] });
+                  }
+                }
+              }
+            }
           }
         }
         if (activeThread.id && activeThread.id !== "thread-initial") {
@@ -330,7 +347,17 @@ export default function HomePage() {
 
   async function handleThreadChange(updated: ChatThread) {
     setActiveThread(updated);
+    if (typeof window !== "undefined" && updated.id !== "thread-initial") {
+      window.localStorage.setItem("nawat_last_thread_id", updated.id);
+    }
     await saveThread(updated);
+    setThreads((prev) => {
+      const exists = prev.some((t) => t.id === updated.id);
+      if (exists) {
+        return prev.map((t) => (t.id === updated.id ? { ...t, ...updated } : t));
+      }
+      return updated.id === "thread-initial" ? prev : [updated, ...prev];
+    });
     if (!hasSupabase) {
       await reloadArchiveLists(searchQuery);
     }

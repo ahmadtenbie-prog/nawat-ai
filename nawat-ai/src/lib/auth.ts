@@ -9,17 +9,29 @@ function getSigningSecret(): string {
   return `${envPass}::${envSalt}`;
 }
 
+function cleanEnvSecret(raw: string | undefined): string {
+  if (!raw) return "";
+  const trimmed = raw.trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
 export function getConfiguredPassword(): { password: string; isDefaultFallback: boolean } {
-  const configured = process.env.ACCESS_PASSWORD?.trim();
-  if (configured && configured.length > 0) {
+  const configured = cleanEnvSecret(process.env.ACCESS_PASSWORD);
+  if (configured.length > 0) {
     return { password: configured, isDefaultFallback: false };
   }
   return { password: "admin123", isDefaultFallback: true };
 }
 
 export function getAssistantPassword(): string | null {
-  const p = process.env.ASSISTANT_PASSWORD?.trim();
-  return p && p.length > 0 ? p : null;
+  const p = cleanEnvSecret(process.env.ASSISTANT_PASSWORD);
+  return p.length > 0 ? p : null;
 }
 
 function toHex(buffer: ArrayBuffer): string {

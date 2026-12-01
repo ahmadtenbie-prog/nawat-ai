@@ -12,17 +12,29 @@ import {
 } from "lucide-react";
 import {
   LocalCustomKeys,
+  buildApiKeyHeaders,
   loadOwnerCustomKeys,
   saveOwnerCustomKeys,
 } from "@/lib/client-keys";
 import { exportStudioBackup, importStudioBackup } from "@/lib/storage";
+
+interface OpenRouterUsageSummary {
+  usage: number;
+  limit: number | null;
+  limitRemaining: number | null;
+  limitReset: string | null;
+  label?: string;
+}
 
 interface ServerStatus {
   hasServerOpenRouter: boolean;
   hasServerAnthropic: boolean;
   hasServerGemini: boolean;
   hasServerFal: boolean;
+  hasAssistantPassword?: boolean;
+  hasSupabase?: boolean;
   isDefaultPassword: boolean;
+  openRouterUsage?: OpenRouterUsageSummary | null;
 }
 
 interface SettingsModalProps {
@@ -40,16 +52,34 @@ export default function SettingsModal({
 }: SettingsModalProps) {
   const [keys, setKeys] = useState<LocalCustomKeys>(() => loadOwnerCustomKeys());
   const [status, setStatus] = useState<ServerStatus | null>(null);
+  const [loadingUsage, setLoadingUsage] = useState(false);
   const [savedNotice, setSavedNotice] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const fetchStatusAndUsage = React.useCallback(async () => {
+    setLoadingUsage(true);
+    try {
+      const r = await fetch("/api/status?usage=1", {
+        headers: buildApiKeyHeaders(),
+      });
+      if (r.ok) {
+        const d = await r.json();
+        setStatus(d);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setLoadingUsage(false);
+    }
+  }, []);
 
   useEffect(() => {
     if (!open) return;
     let active = true;
-    fetch("/api/status")
-      .then((r) => r.json())
+    fetch("/api/status?usage=1", { headers: buildApiKeyHeaders() })
+      .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (active) setStatus(d);
+        if (active && d) setStatus(d);
       })
       .catch(() => {});
     return () => {
@@ -123,6 +153,160 @@ export default function SettingsModal({
           >
             <X size={18} />
           </button>
+        </div>
+
+        {/* Live OpenRouter Usage & Assistant Status */}
+        <div
+          style={{
+            background: "var(--bg-elevated)",
+            border: "1px solid var(--border-strong)",
+            borderRadius: "var(--radius-sm)",
+            padding: "14px",
+            marginBottom: "14px",
+            fontSize: "13px",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              marginBottom: "10px",
+              gap: "8px",
+            }}
+          >
+            <strong style={{ fontSize: "14px", color: "var(--text-primary)" }}>
+              📊 رصيد واستهلاك OpenRouter
+            </strong>
+            <button
+              type="button"
+              className="btn btn-surface"
+              style={{ fontSize: "11.5px", padding: "4px 10px" }}
+              onClick={fetchStatusAndUsage}
+              disabled={loadingUsage}
+            >
+              {loadingUsage ? "جاري التحديث..." : "🔄 تحديث الرصيد"}
+            </button>
+          </div>
+
+          {status?.openRouterUsage ? (
+            <>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(3, 1fr)",
+                  gap: "8px",
+                  marginBottom: "10px",
+                }}
+              >
+                <div
+                  style={{
+                    background: "var(--bg-surface)",
+                    border: "1px solid var(--border-subtle)",
+                    borderRadius: "8px",
+                    padding: "8px 10px",
+                  }}
+                >
+                  <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>المُستهلك</div>
+                  <div dir="ltr" style={{ fontSize: "15px", fontWeight: 700, color: "var(--accent)" }}>
+                    ${status.openRouterUsage.usage.toFixed(4)}
+                  </div>
+                </div>
+                <div
+                  style={{
+                    background: "var(--bg-surface)",
+                    border: "1px solid var(--border-subtle)",
+                    borderRadius: "8px",
+                    padding: "8px 10px",
+                  }}
+                >
+                  <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>المتبقي من السقف</div>
+                  <div dir="ltr" style={{ fontSize: "15px", fontWeight: 700, color: "#86efac" }}>
+                    {status.openRouterUsage.limitRemaining != null
+                      ? `$${status.openRouterUsage.limitRemaining.toFixed(4)}`
+                      : "غير محدود"}
+                  </div>
+                </div>
+                <div
+                  style={{
+                    background: "var(--bg-surface)",
+                    border: "1px solid var(--border-subtle)",
+                    borderRadius: "8px",
+                    padding: "8px 10px",
+                  }}
+                >
+                  <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>السقف / التجديد</div>
+                  <div dir="ltr" style={{ fontSize: "14px", fontWeight: 700 }}>
+                    {status.openRouterUsage.limit != null
+                      ? `$${status.openRouterUsage.limit.toFixed(2)}`
+                      : "—"}
+                    {status.openRouterUsage.limitReset
+                      ? ` (${
+                          status.openRouterUsage.limitReset === "monthly"
+                            ? "شهري"
+                            : status.openRouterUsage.limitReset === "weekly"
+                              ? "أسبوعي"
+                              : status.openRouterUsage.limitReset === "daily"
+                                ? "يومي"
+                                : status.openRouterUsage.limitReset
+                        })`
+                      : ""}
+                  </div>
+                </div>
+              </div>
+              {status.openRouterUsage.limit != null && status.openRouterUsage.limit > 0 && (
+                <div
+                  style={{
+                    width: "100%",
+                    height: "7px",
+                    borderRadius: "999px",
+                    background: "var(--bg-surface)",
+                    overflow: "hidden",
+                    marginBottom: "10px",
+                  }}
+                >
+                  <div
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        (status.openRouterUsage.usage / status.openRouterUsage.limit) * 100
+                      ).toFixed(1)}%`,
+                      height: "100%",
+                      background: "linear-gradient(90deg, #e5854b, #facc15)",
+                    }}
+                  />
+                </div>
+              )}
+            </>
+          ) : (
+            <p style={{ fontSize: "12.5px", color: "var(--text-muted)", marginBottom: "10px" }}>
+              {loadingUsage
+                ? "جاري جلب الرصيد المباشر من OpenRouter..."
+                : "تأكد من إضافة مفتاح OpenRouter صالح في Vercel أو بالأسفل لعرض الاستهلاك والمتبقي."}
+            </p>
+          )}
+
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              paddingTop: "8px",
+              borderTop: "1px solid var(--border-subtle)",
+              fontSize: "12px",
+            }}
+          >
+            <span>👤 حالة دخول المساعدة (`ASSISTANT_PASSWORD`):</span>
+            {status?.hasAssistantPassword ? (
+              <span className="badge-success" style={{ padding: "2px 8px" }}>
+                ✅ مفعّل وجاهز
+              </span>
+            ) : (
+              <span className="badge-gold" style={{ padding: "2px 8px" }}>
+                ⚠️ غير مضبوط في Vercel (أضفه ثم اعمل Redeploy)
+              </span>
+            )}
+          </div>
         </div>
 
         <div

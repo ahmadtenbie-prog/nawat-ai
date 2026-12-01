@@ -185,10 +185,17 @@ export default function ChatWorkspace({
         : thread.title;
 
     const updatedMessages = [...thread.messages, userMsg, placeholderAssistant];
+    const resolvedId =
+      thread.id === "thread-initial" ? makeId("thread") : thread.id;
     const workingThread: ChatThread = {
       ...thread,
+      id: resolvedId,
       title: nextTitle,
       createdBy: thread.createdBy || userRole,
+      isPrivate:
+        typeof thread.isPrivate === "boolean"
+          ? thread.isPrivate
+          : (thread.createdBy || userRole) === "owner",
       messages: updatedMessages,
       updatedAt: nowMs(),
     };
