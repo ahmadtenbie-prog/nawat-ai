@@ -25,9 +25,18 @@ export interface TeamMessageRow {
   created_at: string;
 }
 
+function cleanEnv(raw: string | undefined): string {
+  if (!raw) return "";
+  const t = raw.trim();
+  if ((t.startsWith('"') && t.endsWith('"')) || (t.startsWith("'") && t.endsWith("'"))) {
+    return t.slice(1, -1).trim();
+  }
+  return t;
+}
+
 function getSupabaseConfig(): { url: string; key: string } | null {
-  const url = process.env.SUPABASE_URL?.trim().replace(/\/+$/, "");
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  const url = cleanEnv(process.env.SUPABASE_URL).replace(/\/+$/, "");
+  const key = cleanEnv(process.env.SUPABASE_SERVICE_ROLE_KEY);
   if (!url || !key) return null;
   return { url, key };
 }
@@ -41,9 +50,12 @@ async function sbFetch(path: string, init: RequestInit = {}): Promise<Response> 
   if (!cfg) {
     throw new Error("Supabase غير مضبوط في متغيرات البيئة");
   }
+  // Supabase new sb_secret_ keys are NOT JWTs and must NOT be sent as Authorization: Bearer.
+  // Legacy service_role keys start with "eyJ" (JWT) and accept both apikey and Authorization: Bearer.
+  const isLegacyJwt = cfg.key.startsWith("eyJ");
   const headers: Record<string, string> = {
     apikey: cfg.key,
-    Authorization: `Bearer ${cfg.key}`,
+    ...(isLegacyJwt ? { Authorization: `Bearer ${cfg.key}` } : {}),
     "Content-Type": "application/json",
     ...(init.headers as Record<string, string> | undefined),
   };

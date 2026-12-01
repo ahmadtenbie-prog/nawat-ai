@@ -340,8 +340,12 @@ export default function ProjectsBoard({
       try {
         const res = await fetch("/api/team/tasks");
         if (!res.ok) {
-          if (active && res.status === 500) {
-            setSyncError("جدول nawat_tasks غير موجود بعد في Supabase — شغّل كود SQL في SQL Editor");
+          const errBody = await res.json().catch(() => ({}));
+          if (active) {
+            setSyncError(
+              errBody?.error ||
+                "تعذر المزامنة مع Supabase — تأكد من المفتاح وجدول nawat_tasks"
+            );
           }
           return;
         }
