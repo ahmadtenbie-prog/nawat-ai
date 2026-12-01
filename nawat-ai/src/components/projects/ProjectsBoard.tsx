@@ -16,6 +16,7 @@ import {
   Clock,
   Eye,
   ListTodo,
+  FolderKanban,
 } from "lucide-react";
 import { makeId, nowMs } from "@/lib/id";
 
@@ -31,6 +32,7 @@ export interface TaskNote {
 
 export interface ProjectTask {
   id: string;
+  project: string;
   title: string;
   description: string;
   status: TaskStatus;
@@ -49,7 +51,11 @@ interface ProjectsBoardProps {
   onTasksCountChange?: (activeCount: number) => void;
 }
 
-const LOCAL_TASKS_KEY = "nawat_project_tasks_v1";
+const DEFAULT_PROJECT = "المشروع العام";
+const LOCAL_TASKS_KEY = "nawat_project_tasks_v2";
+const LOCAL_PROJECTS_KEY = "nawat_project_boards_v2";
+const PROJECT_META_ID = "__project__";
+const PROJECT_DEF_ID = "__project_def__";
 
 const COLUMNS: Array<{
   id: TaskStatus;
@@ -90,6 +96,7 @@ const PRIORITY_META: Record<
 const SEED_TASKS: ProjectTask[] = [
   {
     id: "task-welcome-1",
+    project: DEFAULT_PROJECT,
     title: "تجهيز جدول المهام الأسبوعي",
     description:
       "أضيفي هنا المهام المطلوبة وتابعي حالتها خطوة بخطوة. يمكنك سحب الكرت أو الضغط على الأسهم لنقله للعمود التالي.",
@@ -116,7 +123,9 @@ function loadLocalTasks(): ProjectTask[] {
     const raw = window.localStorage.getItem(LOCAL_TASKS_KEY);
     if (!raw) return SEED_TASKS;
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : SEED_TASKS;
+    return Array.isArray(parsed)
+      ? parsed.map((t) => ({ ...t, project: t.project || DEFAULT_PROJECT }))
+      : SEED_TASKS;
   } catch {
     return SEED_TASKS;
   }
@@ -131,19 +140,85 @@ function saveLocalTasks(tasks: ProjectTask[]) {
   }
 }
 
-function mapCloudRow(row: Record<string, unknown>): ProjectTask {
-  return {
-    id: String(row.id),
-    title: String(row.title || "مهمة بدون عنوان"),
-    description: String(row.description || ""),
-    status: (row.status as TaskStatus) || "todo",
-    priority: (row.priority as TaskPriority) || "medium",
-    assignedTo: row.assigned_to === "owner" ? "owner" : "assistant",
-    dueDate: String(row.due_date || ""),
-    notes: Array.isArray(row.notes) ? (row.notes as TaskNote[]) : [],
-    createdBy: row.created_by === "assistant" ? "assistant" : "owner",
-    updatedAt: row.updated_at ? new Date(String(row.updated_at)).getTime() : nowMs(),
-  };
+function loadLocalProjects(): string[] {
+  if (typeof window === "undefined") return [DEFAULT_PROJECT];
+  try {
+    const raw = window.localStorage.getItem(LOCAL_PROJECTS_KEY);
+    if (!raw) return [DEFAULT_PROJECT];
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      return Array.from(new Set([DEFAULT_PROJECT, ...parsed.map(String)]));
+    }
+    return [DEFAULT_PROJECT];
+  } catch {
+    return [DEFAULT_PROJECT];
+  }
+}
+
+function saveLocalProjects(list: string[]) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(LOCAL_PROJECTS_KEY, JSON.stringify(list));
+  } catch {
+    // ignore
+  }
+}
+
+function unpackCloudRows(rows: Array<Record<string, unknown>>): {
+  tasks: ProjectTask[];
+  projects: string[];
+} {
+  const projectSet = new Set<string>([DEFAULT_PROJECT]);
+  const tasks: ProjectTask[] = [];
+
+  for (const row of rows) {
+    const rawNotes = Array.isArray(row.notes) ? (row.notes as TaskNote[]) : [];
+    const defMeta = rawNotes.find((n) => n.id === PROJECT_DEF_ID);
+    if (defMeta || String(row.id || "").startsWith("project-board-")) {
+      const pName = String(defMeta?.text || row.title || "").trim();
+      if (pName) projectSet.add(pName);
+      continue;
+    }
+
+    const projMeta = rawNotes.find((n) => n.id === PROJECT_META_ID);
+    const project = String(projMeta?.text || DEFAULT_PROJECT).trim() || DEFAULT_PROJECT;
+    projectSet.add(project);
+
+    const visibleNotes = rawNotes.filter(
+      (n) => n.id !== PROJECT_META_ID && n.id !== PROJECT_DEF_ID
+    );
+
+    tasks.push({
+      id: String(row.id),
+      project,
+      title: String(row.title || "مهمة بدون عنوان"),
+      description: String(row.description || ""),
+      status: (row.status as TaskStatus) || "todo",
+      priority: (row.priority as TaskPriority) || "medium",
+      assignedTo: row.assigned_to === "owner" ? "owner" : "assistant",
+      dueDate: String(row.due_date || ""),
+      notes: visibleNotes,
+      createdBy: row.created_by === "assistant" ? "assistant" : "owner",
+      updatedAt: row.updated_at ? new Date(String(row.updated_at)).getTime() : nowMs(),
+    });
+  }
+
+  return { tasks, projects: Array.from(projectSet) };
+}
+
+function packNotesWithProject(task: ProjectTask): TaskNote[] {
+  const cleanNotes = task.notes.filter(
+    (n) => n.id !== PROJECT_META_ID && n.id !== PROJECT_DEF_ID
+  );
+  return [
+    {
+      id: PROJECT_META_ID,
+      author: "owner",
+      text: task.project || DEFAULT_PROJECT,
+      createdAt: 0,
+    },
+    ...cleanNotes,
+  ];
 }
 
 export default function ProjectsBoard({
@@ -153,6 +228,11 @@ export default function ProjectsBoard({
   onTasksCountChange,
 }: ProjectsBoardProps) {
   const [tasks, setTasks] = useState<ProjectTask[]>(() => loadLocalTasks());
+  const [projectBoards, setProjectBoards] = useState<string[]>(() => loadLocalProjects());
+  const [activeProjectName, setActiveProjectName] = useState<string>(DEFAULT_PROJECT);
+  const [addingProject, setAddingProject] = useState(false);
+  const [newProjectInput, setNewProjectInput] = useState("");
+
   const [searchQuery, setSearchQuery] = useState("");
   const [priorityFilter, setPriorityFilter] = useState<"all" | TaskPriority>("all");
   const [draggedId, setDraggedId] = useState<string | null>(null);
@@ -197,7 +277,7 @@ export default function ProjectsBoard({
             priority: task.priority,
             assigned_to: task.assignedTo,
             due_date: task.dueDate,
-            notes: task.notes,
+            notes: packNotesWithProject(task),
             created_by: task.createdBy,
           }),
         });
@@ -212,6 +292,43 @@ export default function ProjectsBoard({
       }
     },
     [cloudSyncEnabled]
+  );
+
+  const persistProjectBoardToCloud = useCallback(
+    async (projectName: string) => {
+      if (!cloudSyncEnabled) return;
+      try {
+        const safeId = `project-board-${Array.from(projectName)
+          .map((ch) => ch.charCodeAt(0).toString(16))
+          .join("")
+          .slice(0, 48)}`;
+        await fetch("/api/team/tasks", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            id: safeId,
+            title: projectName,
+            description: "",
+            status: "done",
+            priority: "low",
+            assigned_to: "owner",
+            due_date: "",
+            notes: [
+              {
+                id: PROJECT_DEF_ID,
+                author: "owner",
+                text: projectName,
+                createdAt: 0,
+              },
+            ],
+            created_by: userRole,
+          }),
+        });
+      } catch {
+        // ignore transient error
+      }
+    },
+    [cloudSyncEnabled, userRole]
   );
 
   // Live poll from Supabase every 4 seconds
@@ -231,9 +348,14 @@ export default function ProjectsBoard({
         const data = await res.json();
         if (!active || !data?.enabled || !Array.isArray(data?.tasks)) return;
         setSyncError(null);
-        const mapped: ProjectTask[] = data.tasks.map(mapCloudRow);
-        setTasks(mapped);
-        saveLocalTasks(mapped);
+        const { tasks: mappedTasks, projects: cloudProjects } = unpackCloudRows(data.tasks);
+        setTasks(mappedTasks);
+        saveLocalTasks(mappedTasks);
+        setProjectBoards((prev) => {
+          const merged = Array.from(new Set([...cloudProjects, ...prev]));
+          saveLocalProjects(merged);
+          return merged;
+        });
       } catch {
         // ignore transient polling error
       }
@@ -261,6 +383,21 @@ export default function ProjectsBoard({
     [persistTaskToCloud]
   );
 
+  function handleAddProjectBoard(e: React.FormEvent) {
+    e.preventDefault();
+    const clean = newProjectInput.trim();
+    if (!clean) return;
+    setProjectBoards((prev) => {
+      const next = Array.from(new Set([...prev, clean]));
+      saveLocalProjects(next);
+      return next;
+    });
+    setActiveProjectName(clean);
+    setNewProjectInput("");
+    setAddingProject(false);
+    persistProjectBoardToCloud(clean);
+  }
+
   function openCreateForColumn(col: TaskStatus) {
     setNewStatus(col);
     setNewTitle("");
@@ -278,6 +415,7 @@ export default function ProjectsBoard({
 
     const task: ProjectTask = {
       id: makeId("task"),
+      project: activeProjectName,
       title: cleanTitle,
       description: newDesc.trim(),
       status: newStatus,
@@ -368,6 +506,7 @@ export default function ProjectsBoard({
   const filteredTasks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return tasks.filter((t) => {
+      if ((t.project || DEFAULT_PROJECT) !== activeProjectName) return false;
       if (priorityFilter !== "all" && t.priority !== priorityFilter) return false;
       if (!q) return true;
       return (
@@ -376,7 +515,7 @@ export default function ProjectsBoard({
         t.notes.some((n) => n.text.toLowerCase().includes(q))
       );
     });
-  }, [tasks, searchQuery, priorityFilter]);
+  }, [tasks, activeProjectName, searchQuery, priorityFilter]);
 
   return (
     <div
@@ -388,7 +527,138 @@ export default function ProjectsBoard({
         background: "var(--bg-canvas)",
       }}
     >
-      {/* Board Toolbar */}
+      {/* Row 1: Separate Projects Switcher Bar */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: "8px",
+          padding: "10px 18px",
+          borderBottom: "1px solid var(--border-subtle)",
+          background: "var(--bg-sidebar)",
+          overflowX: "auto",
+          flexShrink: 0,
+        }}
+      >
+        <span
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "6px",
+            fontSize: "12.5px",
+            fontWeight: 700,
+            color: "var(--text-muted)",
+            marginInlineEnd: "4px",
+            flexShrink: 0,
+          }}
+        >
+          <FolderKanban size={15} style={{ color: "var(--accent)" }} />
+          المشاريع:
+        </span>
+
+        {projectBoards.map((projName) => {
+          const isSelected = activeProjectName === projName;
+          const openCount = tasks.filter(
+            (t) => (t.project || DEFAULT_PROJECT) === projName && t.status !== "done"
+          ).length;
+          return (
+            <button
+              key={projName}
+              type="button"
+              onClick={() => setActiveProjectName(projName)}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                padding: "6px 12px",
+                borderRadius: "999px",
+                fontSize: "13px",
+                fontWeight: isSelected ? 700 : 500,
+                background: isSelected ? "var(--accent-soft)" : "var(--bg-elevated)",
+                color: isSelected ? "var(--accent)" : "var(--text-secondary)",
+                border: isSelected
+                  ? "1px solid var(--accent)"
+                  : "1px solid var(--border-subtle)",
+                flexShrink: 0,
+                transition: "all 0.15s ease",
+              }}
+            >
+              <span>📁 {projName}</span>
+              <span
+                style={{
+                  fontSize: "11px",
+                  padding: "1px 6px",
+                  borderRadius: "999px",
+                  background: isSelected ? "var(--accent)" : "var(--bg-hover)",
+                  color: isSelected ? "var(--accent-contrast)" : "var(--text-muted)",
+                  fontWeight: 700,
+                }}
+              >
+                {openCount}
+              </span>
+            </button>
+          );
+        })}
+
+        {addingProject ? (
+          <form
+            onSubmit={handleAddProjectBoard}
+            style={{ display: "inline-flex", alignItems: "center", gap: "6px", flexShrink: 0 }}
+          >
+            <input
+              type="text"
+              autoFocus
+              className="input-base"
+              value={newProjectInput}
+              onChange={(e) => setNewProjectInput(e.target.value)}
+              placeholder="اسم المشروع الجديد..."
+              style={{ width: "170px", padding: "5px 10px", fontSize: "12.5px" }}
+            />
+            <button
+              type="submit"
+              className="btn btn-primary"
+              style={{ padding: "5px 10px", fontSize: "12px" }}
+            >
+              إضافة
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              style={{ width: 28, height: 28 }}
+              onClick={() => {
+                setAddingProject(false);
+                setNewProjectInput("");
+              }}
+            >
+              <X size={14} />
+            </button>
+          </form>
+        ) : (
+          <button
+            id="add-project-board-btn"
+            type="button"
+            onClick={() => setAddingProject(true)}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "5px",
+              padding: "6px 11px",
+              borderRadius: "999px",
+              fontSize: "12.5px",
+              fontWeight: 600,
+              color: "var(--accent)",
+              border: "1px dashed var(--accent)",
+              background: "transparent",
+              flexShrink: 0,
+            }}
+          >
+            <Plus size={14} />
+            <span>مشروع جديد</span>
+          </button>
+        )}
+      </div>
+
+      {/* Row 2: Board Toolbar */}
       <div
         style={{
           display: "flex",
@@ -410,7 +680,7 @@ export default function ProjectsBoard({
             onClick={() => openCreateForColumn("todo")}
           >
             <Plus size={15} />
-            <span>مهمة جديدة</span>
+            <span>مهمة جديدة في «{activeProjectName}»</span>
           </button>
 
           <div
@@ -419,8 +689,8 @@ export default function ProjectsBoard({
               alignItems: "center",
               gap: "6px",
               background: "var(--bg-elevated)",
-              border: "1px solid var(--border-subtle)",
-              borderRadius: "var(--radius-md)",
+              border: "1px solid var(--border-strong)",
+              borderRadius: "var(--radius-sm)",
               padding: "6px 10px",
             }}
           >
@@ -445,7 +715,7 @@ export default function ProjectsBoard({
             value={priorityFilter}
             onChange={(e) => setPriorityFilter(e.target.value as "all" | TaskPriority)}
             className="input-base"
-            style={{ width: "auto", padding: "6px 10px", fontSize: "12.5px" }}
+            style={{ width: "auto", padding: "7px 12px", fontSize: "12.5px" }}
             aria-label="فلترة حسب الأولوية"
           >
             <option value="all">كل الأولويات</option>
@@ -685,7 +955,6 @@ export default function ProjectsBoard({
                             )}
                           </div>
 
-                          {/* Quick Move Buttons (RTL: forward = left, backward = right) */}
                           <div
                             style={{ display: "flex", alignItems: "center", gap: "4px" }}
                             onClick={(e) => e.stopPropagation()}
@@ -755,7 +1024,9 @@ export default function ProjectsBoard({
             }}
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <h2 style={{ fontSize: "16px", fontWeight: 700 }}>➕ إضافة كرت مهمة جديدة</h2>
+              <h2 style={{ fontSize: "16px", fontWeight: 700 }}>
+                ➕ مهمة جديدة في «{activeProjectName}»
+              </h2>
               <button type="button" className="icon-btn" onClick={() => setCreateOpen(false)}>
                 <X size={16} />
               </button>
@@ -905,8 +1176,21 @@ export default function ProjectsBoard({
               </button>
             </div>
 
-            {/* Quick Status / Priority / Assignee / Date */}
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(125px, 1fr))", gap: "8px" }}>
+            {/* Project / Status / Priority / Assignee / Date */}
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: "8px" }}>
+              <select
+                className="input-base"
+                style={{ fontSize: "12.5px" }}
+                value={selectedTask.project || DEFAULT_PROJECT}
+                onChange={(e) => handleUpdateSelectedField({ project: e.target.value })}
+              >
+                {projectBoards.map((p) => (
+                  <option key={p} value={p}>
+                    📁 {p}
+                  </option>
+                ))}
+              </select>
+
               <select
                 className="input-base"
                 style={{ fontSize: "12.5px" }}

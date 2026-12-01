@@ -32,7 +32,8 @@ interface CodingStudioProps {
 }
 
 const AGENT_MODELS = [
-  { id: "anthropic/claude-sonnet-5.5", label: "Claude Sonnet 5.5 (موصى به للكود)" },
+  { id: "anthropic/claude-haiku-5.5", label: "Claude Haiku 5.5 (الأساسي • اقتصادي)" },
+  { id: "anthropic/claude-sonnet-5.5", label: "Claude Sonnet 5.5 (اختياري)" },
   { id: "anthropic/claude-opus-5.5", label: "Claude Opus 5.5 (للمشاريع الضخمة)" },
   { id: "openai/gpt-5.3-codex", label: "OpenAI GPT-5.3 Codex" },
   { id: "deepseek/deepseek-v4.1-flash", label: "DeepSeek V4.1 Flash" },
@@ -62,7 +63,7 @@ export default function CodingStudio({
   const [previewKey, setPreviewKey] = useState(0);
 
   const [agentPrompt, setAgentPrompt] = useState("");
-  const [agentModel, setAgentModel] = useState("anthropic/claude-sonnet-5.5");
+  const [agentModel, setAgentModel] = useState("anthropic/claude-haiku-5.5");
   const [agentStreaming, setAgentStreaming] = useState(false);
   const [streamingText, setStreamingText] = useState("");
   const pyWorkerRef = useRef<Worker | null>(null);

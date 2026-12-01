@@ -43,16 +43,20 @@ type ActiveTab = "chat" | "projects" | "code" | "image";
 const INITIAL_THREAD: ChatThread = {
   id: "thread-initial",
   title: "محادثة جديدة",
-  model: "auto",
+  model: "anthropic/claude-haiku-5.5",
+  createdBy: "owner",
+  isPrivate: true,
   messages: [],
   updatedAt: 1764000000000,
 };
 
-function makeFreshThread(): ChatThread {
+function makeFreshThread(role: "owner" | "assistant" = "owner"): ChatThread {
   return {
     id: `thread-${Date.now()}`,
     title: "محادثة جديدة",
-    model: "auto",
+    model: "anthropic/claude-haiku-5.5",
+    createdBy: role,
+    isPrivate: role === "owner",
     messages: [],
     updatedAt: Date.now(),
   };
@@ -139,6 +143,11 @@ export default function HomePage() {
           (sum, m) => sum + Number(m.totalTokens || 0),
           0
         );
+        const isOwnerCreated = (thread.createdBy || userRole) === "owner";
+        const isPrivateFlag =
+          typeof thread.isPrivate === "boolean"
+            ? thread.isPrivate
+            : isOwnerCreated;
         await fetch("/api/team/threads", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -146,7 +155,7 @@ export default function HomePage() {
             id: thread.id,
             title: thread.title,
             created_by: thread.createdBy || userRole,
-            is_private: Boolean(thread.isPrivate),
+            is_private: isPrivateFlag,
             model: thread.model,
             total_cost: totalCost,
             total_tokens: totalTokens,
@@ -328,11 +337,7 @@ export default function HomePage() {
   }
 
   async function handleNewThread() {
-    const fresh: ChatThread = {
-      ...makeFreshThread(),
-      createdBy: userRole,
-      isPrivate: false,
-    };
+    const fresh: ChatThread = makeFreshThread(userRole);
     setActiveThread(fresh);
     setActiveTab("chat");
     setSidebarOpen(false);
@@ -343,12 +348,12 @@ export default function HomePage() {
     if (hasSupabase) {
       await fetch(`/api/team/threads?id=${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {});
       setThreads((prev) => prev.filter((t) => t.id !== id));
-      if (activeThread.id === id) setActiveThread(makeFreshThread());
+      if (activeThread.id === id) setActiveThread(makeFreshThread(userRole));
       return;
     }
     const res = await reloadArchiveLists(searchQuery);
     if (activeThread.id === id) {
-      setActiveThread(res.threads[0] || makeFreshThread());
+      setActiveThread(res.threads[0] || makeFreshThread(userRole));
     }
   }
 
@@ -416,8 +421,9 @@ export default function HomePage() {
     const fresh: ChatThread = {
       id: `thread-${Date.now()}`,
       title: `مهمة: ${task.title.slice(0, 36)}`,
-      model: "auto",
+      model: "anthropic/claude-haiku-5.5",
       createdBy: userRole,
+      isPrivate: userRole === "owner",
       messages: [
         {
           id: `coach-task-${Date.now()}`,
@@ -557,10 +563,62 @@ export default function HomePage() {
 
         {/* Contextual Archive Lists */}
         <div className="sidebar-archive">
-          {/* Threads Section */}
+          {/* Assistant Threads Section (Visible to Owner so they can monitor & guide live) */}
+          {userRole === "owner" && hasSupabase && (
+            <div>
+              <div className="archive-section-header">
+                <span style={{ color: "var(--gold)" }}>
+                  👤 محادثات المساعدة (
+                  {threads.filter((t) => t.createdBy === "assistant").length})
+                </span>
+              </div>
+              {threads.filter((t) => t.createdBy === "assistant").length === 0 ? (
+                <div style={{ fontSize: "12px", color: "var(--text-muted)", padding: "4px 6px" }}>
+                  لا توجد محادثات للمساعدة بعد
+                </div>
+              ) : (
+                threads
+                  .filter((t) => t.createdBy === "assistant")
+                  .slice(0, 20)
+                  .map((t) => (
+                    <div
+                      key={t.id}
+                      className={`archive-item ${
+                        activeTab === "chat" && activeThread.id === t.id ? "selected" : ""
+                      }`}
+                      onClick={async () => {
+                        const cloudMsgs = await loadCloudThreadMessages(t.id);
+                        setActiveThread({ ...t, messages: cloudMsgs || t.messages });
+                        setActiveTab("chat");
+                        setSidebarOpen(false);
+                      }}
+                    >
+                      <span className="archive-item-title">👤 {t.title}</span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleRemoveThread(t.id);
+                        }}
+                        style={{ color: "var(--text-muted)" }}
+                        aria-label="حذف المحادثة"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  ))
+              )}
+            </div>
+          )}
+
+          {/* Owner Private Threads / Assistant Own Threads */}
           <div>
             <div className="archive-section-header">
-              <span>المحادثات ({threads.length})</span>
+              <span>
+                {userRole === "owner" && hasSupabase
+                  ? `🔒 محادثاتي الخاصة (${threads.filter((t) => t.createdBy !== "assistant").length})`
+                  : `المحادثات (${threads.length})`}
+              </span>
               <button
                 type="button"
                 onClick={handleNewThread}
@@ -569,45 +627,53 @@ export default function HomePage() {
                 + جديد
               </button>
             </div>
-            {threads.length === 0 ? (
+            {(userRole === "owner" && hasSupabase
+              ? threads.filter((t) => t.createdBy !== "assistant")
+              : threads
+            ).length === 0 ? (
               <div style={{ fontSize: "12px", color: "var(--text-muted)", padding: "4px 6px" }}>
                 لا توجد محادثات محفوظة بعد
               </div>
             ) : (
-              threads.slice(0, 20).map((t) => (
-                <div
-                  key={t.id}
-                  className={`archive-item ${
-                    activeTab === "chat" && activeThread.id === t.id ? "selected" : ""
-                  }`}
-                  onClick={async () => {
-                    if (hasSupabase) {
-                      const cloudMsgs = await loadCloudThreadMessages(t.id);
-                      setActiveThread({ ...t, messages: cloudMsgs || t.messages });
-                    } else {
-                      setActiveThread(t);
-                    }
-                    setActiveTab("chat");
-                    setSidebarOpen(false);
-                  }}
-                >
-                  <span className="archive-item-title">
-                    {hasSupabase ? (t.createdBy === "assistant" ? "👤 " : t.isPrivate ? "🔒 " : "👑 ") : ""}
-                    {t.title}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleRemoveThread(t.id);
+              (userRole === "owner" && hasSupabase
+                ? threads.filter((t) => t.createdBy !== "assistant")
+                : threads
+              )
+                .slice(0, 20)
+                .map((t) => (
+                  <div
+                    key={t.id}
+                    className={`archive-item ${
+                      activeTab === "chat" && activeThread.id === t.id ? "selected" : ""
+                    }`}
+                    onClick={async () => {
+                      if (hasSupabase) {
+                        const cloudMsgs = await loadCloudThreadMessages(t.id);
+                        setActiveThread({ ...t, messages: cloudMsgs || t.messages });
+                      } else {
+                        setActiveThread(t);
+                      }
+                      setActiveTab("chat");
+                      setSidebarOpen(false);
                     }}
-                    style={{ color: "var(--text-muted)" }}
-                    aria-label="حذف المحادثة"
                   >
-                    <Trash2 size={13} />
-                  </button>
-                </div>
-              ))
+                    <span className="archive-item-title">
+                      {userRole === "owner" && hasSupabase ? "🔒 " : ""}
+                      {t.title}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleRemoveThread(t.id);
+                      }}
+                      style={{ color: "var(--text-muted)" }}
+                      aria-label="حذف المحادثة"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                ))
             )}
           </div>
 
@@ -730,35 +796,16 @@ export default function HomePage() {
 
           <div className="top-bar-end">
             {hasSupabase && userRole === "owner" && activeTab === "chat" && (
-              <button
-                id="toggle-thread-privacy-btn"
-                type="button"
-                className={activeThread.isPrivate ? "badge-gold" : "badge-subtle"}
-                style={{ padding: "5px 10px", cursor: "pointer" }}
-                title="تبديل خصوصية المحادثة عن المساعدة"
-                onClick={async () => {
-                  const nextPrivate = !activeThread.isPrivate;
-                  const updated = { ...activeThread, isPrivate: nextPrivate };
-                  await handleThreadChange(updated);
-                  try {
-                    await fetch("/api/team/threads", {
-                      method: "POST",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({
-                        id: updated.id,
-                        title: updated.title,
-                        created_by: updated.createdBy || "owner",
-                        is_private: nextPrivate,
-                        model: updated.model,
-                      }),
-                    });
-                  } catch {
-                    // ignore transient error
-                  }
-                }}
+              <span
+                className={
+                  activeThread.createdBy === "assistant" ? "badge-gold" : "badge-subtle"
+                }
+                style={{ padding: "5px 10px" }}
               >
-                {activeThread.isPrivate ? "🔒 خاص بالمدير" : "👥 مشترك"}
-              </button>
+                {activeThread.createdBy === "assistant"
+                  ? "👤 محادثة المساعدة"
+                  : "🔒 خاص بك تلقائياً"}
+              </span>
             )}
             {hasSupabase && (
               <span className="badge-success" style={{ padding: "5px 10px" }}>

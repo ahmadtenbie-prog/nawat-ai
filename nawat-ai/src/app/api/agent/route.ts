@@ -216,7 +216,7 @@ export async function POST(req: NextRequest) {
     const selectedModel =
       typeof body?.model === "string" && body.model !== "auto"
         ? body.model
-        : "anthropic/claude-sonnet-5.5";
+        : "anthropic/claude-haiku-5.5";
     const runtimeError = typeof body?.runtimeError === "string" ? body.runtimeError : "";
 
     if (!prompt) {
