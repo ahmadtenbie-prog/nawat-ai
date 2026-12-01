@@ -35,6 +35,13 @@ interface ServerStatus {
   hasSupabase?: boolean;
   isDefaultPassword: boolean;
   openRouterUsage?: OpenRouterUsageSummary | null;
+  supabaseDiag?: {
+    ok: boolean;
+    host: string;
+    keyType: string;
+    tables: Record<string, string>;
+    hints: string[];
+  } | null;
 }
 
 interface SettingsModalProps {
@@ -307,6 +314,39 @@ export default function SettingsModal({
               </span>
             )}
           </div>
+
+          {status?.supabaseDiag && (
+            <div
+              style={{
+                marginTop: "10px",
+                paddingTop: "8px",
+                borderTop: "1px solid var(--border-subtle)",
+                fontSize: "12px",
+                lineHeight: 1.7,
+                direction: "rtl",
+              }}
+            >
+              <div style={{ fontWeight: 700, marginBottom: "4px" }}>
+                🗄️ فحص Supabase:{" "}
+                {status.supabaseDiag.ok ? (
+                  <span className="badge-success" style={{ padding: "2px 8px" }}>شغّال ✅</span>
+                ) : (
+                  <span className="badge-gold" style={{ padding: "2px 8px" }}>فيه مشكلة ⚠️</span>
+                )}
+              </div>
+              <div style={{ color: "var(--text-muted)", direction: "ltr", textAlign: "left" }}>
+                {status.supabaseDiag.host || "—"} · key: {status.supabaseDiag.keyType || "—"}
+              </div>
+              {Object.entries(status.supabaseDiag.tables).map(([t, v]) => (
+                <div key={t} style={{ direction: "ltr", textAlign: "left", color: v === "OK" ? "#4ade80" : "#f87171" }}>
+                  {t}: {v}
+                </div>
+              ))}
+              {status.supabaseDiag.hints.map((h) => (
+                <div key={h} style={{ marginTop: "4px" }}>👉 {h}</div>
+              ))}
+            </div>
+          )}
         </div>
 
         <div

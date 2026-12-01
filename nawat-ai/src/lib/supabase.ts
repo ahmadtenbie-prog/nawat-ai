@@ -34,8 +34,29 @@ function cleanEnv(raw: string | undefined): string {
   return t;
 }
 
+/**
+ * Accepts messy SUPABASE_URL values and returns the clean project origin:
+ *  - "https://REF.supabase.co/rest/v1/"      -> "https://REF.supabase.co"
+ *  - "https://supabase.com/dashboard/project/REF" -> "https://REF.supabase.co"
+ *  - "REF" (bare project ref)                 -> "https://REF.supabase.co"
+ *  - "REF.supabase.co" (no scheme)            -> "https://REF.supabase.co"
+ */
+export function normalizeSupabaseUrl(raw: string): string {
+  let v = raw.trim().replace(/\/+$/, "");
+  if (!v) return "";
+  const dash = v.match(/supabase\.com\/dashboard\/project\/([a-z0-9]+)/i);
+  if (dash) return `https://${dash[1].toLowerCase()}.supabase.co`;
+  if (/^[a-z0-9]{15,30}$/i.test(v)) return `https://${v.toLowerCase()}.supabase.co`;
+  if (!/^https?:\/\//i.test(v)) v = `https://${v}`;
+  try {
+    return new URL(v).origin;
+  } catch {
+    return v;
+  }
+}
+
 function getSupabaseConfig(): { url: string; key: string } | null {
-  const url = cleanEnv(process.env.SUPABASE_URL).replace(/\/+$/, "");
+  const url = normalizeSupabaseUrl(cleanEnv(process.env.SUPABASE_URL));
   const key = cleanEnv(process.env.SUPABASE_SERVICE_ROLE_KEY);
   if (!url || !key) return null;
   return { url, key };
@@ -43,6 +64,65 @@ function getSupabaseConfig(): { url: string; key: string } | null {
 
 export function isSupabaseConfigured(): boolean {
   return getSupabaseConfig() !== null;
+}
+
+export interface SupabaseDiagnosis {
+  ok: boolean;
+  host: string;
+  keyType: string;
+  tables: Record<string, string>;
+  hints: string[];
+}
+
+/** Probes each table and returns plain-language Arabic hints. */
+export async function diagnoseSupabase(): Promise<SupabaseDiagnosis> {
+  const cfg = getSupabaseConfig();
+  const out: SupabaseDiagnosis = { ok: false, host: "", keyType: "", tables: {}, hints: [] };
+  if (!cfg) {
+    out.hints.push("SUPABASE_URL أو SUPABASE_SERVICE_ROLE_KEY ناقصين في Vercel.");
+    return out;
+  }
+  out.host = cfg.url;
+  out.keyType = cfg.key.startsWith("eyJ")
+    ? "legacy service_role (JWT)"
+    : cfg.key.startsWith("sb_secret_")
+      ? "sb_secret"
+      : cfg.key.startsWith("sb_publishable_")
+        ? "publishable (غلط)"
+        : "غير معروف";
+  if (cfg.key.startsWith("sb_publishable_") || cfg.key.includes("anon")) {
+    out.hints.push("المفتاح هاد publishable/anon — لازم تحط الـ secret key (service_role).");
+  }
+  let allOk = true;
+  for (const table of ["nawat_threads", "nawat_messages", "nawat_tasks"]) {
+    try {
+      const res = await sbFetch(`${table}?select=id&limit=1`);
+      if (res.ok) {
+        out.tables[table] = "OK";
+      } else {
+        allOk = false;
+        const body = (await res.text()).slice(0, 140);
+        out.tables[table] = `HTTP ${res.status} ${body}`;
+        if (res.status === 404 || /PGRST205|PGRST204|schema cache/i.test(body)) {
+          out.hints.push(`جدول ${table} مو موجود أو الكاش ما تحدّث — شغّل SQL الجداول ثم: NOTIFY pgrst, 'reload schema';`);
+        } else if (res.status === 401 || res.status === 403) {
+          out.hints.push("المفتاح مرفوض (401/403) — تأكد إنك حاط الـ secret/service_role key الصحيح.");
+        } else if (/PGRST125/i.test(body)) {
+          out.hints.push("مسار الرابط غلط (PGRST125).");
+        }
+      }
+    } catch (e) {
+      allOk = false;
+      const msg = e instanceof Error ? e.message : String(e);
+      const cause = (e as { cause?: { code?: string } })?.cause?.code || "";
+      out.tables[table] = `fetch failed ${cause} ${msg}`.trim();
+      out.hints.push(`ما قدرت أوصل للعنوان ${cfg.url} — تأكد من تهجئة الـ project ref (SUPABASE_URL).`);
+    }
+  }
+  out.hints = Array.from(new Set(out.hints));
+  out.ok = allOk;
+  if (allOk) out.hints.push("كل شي تمام ✅ المزامنة شغالة.");
+  return out;
 }
 
 async function sbFetch(path: string, init: RequestInit = {}): Promise<Response> {

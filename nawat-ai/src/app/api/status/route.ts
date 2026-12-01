@@ -6,7 +6,7 @@ import {
   getSessionRole,
 } from "@/lib/auth";
 import { resolveApiKeys } from "@/lib/keys";
-import { isSupabaseConfigured } from "@/lib/supabase";
+import { diagnoseSupabase, isSupabaseConfigured } from "@/lib/supabase";
 
 interface OpenRouterUsageSummary {
   usage: number;
@@ -67,7 +67,11 @@ export async function GET(req: NextRequest) {
     openRouterUsage = await fetchOpenRouterKeyUsage(keys.openrouterKey);
   }
 
+  const supabaseDiag =
+    includeUsage && role === "owner" ? await diagnoseSupabase() : null;
+
   return NextResponse.json({
+    supabaseDiag,
     role,
     hasSupabase: isSupabaseConfigured(),
     hasAssistantPassword: Boolean(getAssistantPassword()),
