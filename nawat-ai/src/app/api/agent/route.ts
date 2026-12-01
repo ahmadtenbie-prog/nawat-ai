@@ -247,7 +247,7 @@ export async function POST(req: NextRequest) {
           Authorization: `Bearer ${keys.openrouterKey}`,
           "Content-Type": "application/json",
           "HTTP-Referer": "https://personal-ai-studio.vercel.app",
-          "X-Title": "Personal AI Studio — Agent",
+          "X-Title": "Personal AI Agent",
         },
         body: JSON.stringify({
           model: selectedModel,
