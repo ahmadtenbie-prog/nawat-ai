@@ -15,8 +15,10 @@ import {
   Sparkles,
   CheckCircle2,
   AlertCircle,
+  KanbanSquare,
 } from "lucide-react";
 import ChatWorkspace from "@/components/chat/ChatWorkspace";
+import ProjectsBoard, { ProjectTask } from "@/components/projects/ProjectsBoard";
 import CodingStudio from "@/components/workspace/CodingStudio";
 import ImageStudio from "@/components/studio/ImageStudio";
 import SettingsModal from "@/components/modals/SettingsModal";
@@ -36,7 +38,7 @@ import {
 } from "@/lib/storage";
 import { buildApiKeyHeaders } from "@/lib/client-keys";
 
-type ActiveTab = "chat" | "code" | "image";
+type ActiveTab = "chat" | "projects" | "code" | "image";
 
 const INITIAL_THREAD: ChatThread = {
   id: "thread-initial",
@@ -115,6 +117,7 @@ export default function HomePage() {
   const [hasLiveKey, setHasLiveKey] = useState(false);
   const [userRole, setUserRole] = useState<"owner" | "assistant">("owner");
   const [hasSupabase, setHasSupabase] = useState(false);
+  const [activeTasksCount, setActiveTasksCount] = useState(0);
 
   const reloadArchiveLists = useCallback(async (q = "") => {
     const res = await searchArchive(q);
@@ -403,6 +406,35 @@ export default function HomePage() {
     setActiveTab("image");
   }
 
+  async function handleAskAiForTask(task: ProjectTask) {
+    const notesSummary =
+      task.notes.length > 0
+        ? `\n\nملاحظات سابقة:\n${task.notes
+            .map((n) => `- (${n.author === "owner" ? "المدير" : "المساعدة"}): ${n.text}`)
+            .join("\n")}`
+        : "";
+    const fresh: ChatThread = {
+      id: `thread-${Date.now()}`,
+      title: `مهمة: ${task.title.slice(0, 36)}`,
+      model: "auto",
+      createdBy: userRole,
+      messages: [
+        {
+          id: `coach-task-${Date.now()}`,
+          role: "coach",
+          senderRole: "owner",
+          content: `📌 سياق المهمة: ${task.title}\n${task.description || "بدون وصف إضافي"}${notesSummary}\n\nاكتبي سؤالك بالأسفل لـ Claude لمساعدتك في إنجاز هذه المهمة.`,
+          createdAt: Date.now(),
+        },
+      ],
+      updatedAt: Date.now(),
+    };
+    await saveThread(fresh);
+    setActiveThread(fresh);
+    setThreads((prev) => [fresh, ...prev]);
+    setActiveTab("chat");
+  }
+
   async function handleLogout() {
     await fetch("/api/auth/logout", { method: "POST" });
     router.replace("/login");
@@ -456,6 +488,24 @@ export default function HomePage() {
               <span>الشات الذكي (Claude)</span>
             </span>
             <span className="badge-subtle">تلقائي</span>
+          </button>
+
+          <button
+            id="nav-projects-tab"
+            type="button"
+            className={`nav-tab-btn ${activeTab === "projects" ? "active" : ""}`}
+            onClick={() => {
+              setActiveTab("projects");
+              setSidebarOpen(false);
+            }}
+          >
+            <span className="nav-tab-left">
+              <KanbanSquare size={17} className="nav-icon" />
+              <span>المشاريع والمهام</span>
+            </span>
+            <span className="badge-gold">
+              {activeTasksCount > 0 ? `${activeTasksCount} مهام` : "Trello"}
+            </span>
           </button>
 
           <button
@@ -672,6 +722,7 @@ export default function HomePage() {
 
             <div style={{ fontWeight: 700, fontSize: "15px" }}>
               {activeTab === "chat" && activeThread.title}
+              {activeTab === "projects" && "المشاريع والمهام — لوحة العمل (Trello)"}
               {activeTab === "code" && activeProject.name}
               {activeTab === "image" && "استوديو الصور والتعديل — Nano Banana 2.1"}
             </div>
@@ -753,6 +804,15 @@ export default function HomePage() {
             onSyncMessage={syncThreadMessageToCloud}
             onSendCodeToStudio={handleSendCodeToStudio}
             onEditImageInBanana={handleEditImageInBanana}
+          />
+        )}
+
+        {activeTab === "projects" && (
+          <ProjectsBoard
+            userRole={userRole}
+            cloudSyncEnabled={hasSupabase}
+            onAskAiForTask={handleAskAiForTask}
+            onTasksCountChange={setActiveTasksCount}
           />
         )}
 

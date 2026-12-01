@@ -145,3 +145,83 @@ export async function sbUpsertMessage(msg: {
     throw new Error(`Supabase upsert message failed: ${t.slice(0, 200)}`);
   }
 }
+
+export type TaskStatus = "todo" | "in_progress" | "review" | "done";
+export type TaskPriority = "low" | "medium" | "high";
+
+export interface TaskNoteItem {
+  id: string;
+  author: "owner" | "assistant";
+  text: string;
+  createdAt: number;
+}
+
+export interface TeamTaskRow {
+  id: string;
+  title: string;
+  description: string;
+  status: TaskStatus;
+  priority: TaskPriority;
+  assigned_to: "owner" | "assistant";
+  due_date: string;
+  notes: TaskNoteItem[];
+  created_by: "owner" | "assistant";
+  position: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export async function sbListTasks(): Promise<TeamTaskRow[]> {
+  const res = await sbFetch(
+    `nawat_tasks?select=*&order=position.asc,updated_at.desc&limit=200`
+  );
+  if (!res.ok) {
+    const t = await res.text();
+    throw new Error(`Supabase list tasks failed (${res.status}): ${t.slice(0, 160)}`);
+  }
+  return (await res.json()) as TeamTaskRow[];
+}
+
+export async function sbUpsertTask(task: {
+  id: string;
+  title: string;
+  description?: string;
+  status?: TaskStatus;
+  priority?: TaskPriority;
+  assigned_to?: "owner" | "assistant";
+  due_date?: string;
+  notes?: TaskNoteItem[];
+  created_by?: "owner" | "assistant";
+  position?: number;
+}): Promise<void> {
+  const res = await sbFetch("nawat_tasks", {
+    method: "POST",
+    headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+    body: JSON.stringify({
+      id: task.id,
+      title: task.title.slice(0, 200),
+      description: (task.description ?? "").slice(0, 4000),
+      status: task.status ?? "todo",
+      priority: task.priority ?? "medium",
+      assigned_to: task.assigned_to ?? "assistant",
+      due_date: (task.due_date ?? "").slice(0, 32),
+      notes: Array.isArray(task.notes) ? task.notes : [],
+      created_by: task.created_by ?? "owner",
+      position: typeof task.position === "number" ? task.position : 0,
+      updated_at: new Date().toISOString(),
+    }),
+  });
+  if (!res.ok) {
+    const t = await res.text();
+    throw new Error(`Supabase upsert task failed: ${t.slice(0, 200)}`);
+  }
+}
+
+export async function sbDeleteTask(id: string): Promise<void> {
+  const res = await sbFetch(
+    `nawat_tasks?id=eq.${encodeURIComponent(id)}`,
+    { method: "DELETE" }
+  );
+  if (!res.ok) throw new Error(`Supabase delete task failed: ${res.status}`);
+}
+
