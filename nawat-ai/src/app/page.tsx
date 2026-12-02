@@ -269,14 +269,6 @@ export default function HomePage() {
         ) {
           setActiveTab(savedTab);
         }
-        const savedThreadId = window.localStorage.getItem("nawat_last_thread_id");
-        if (savedThreadId !== "new") {
-          const matchedThread =
-            (savedThreadId && res.threads.find((t) => t.id === savedThreadId)) ||
-            res.threads[0];
-          if (matchedThread) setActiveThread(matchedThread);
-        }
-
         const savedProjId = window.localStorage.getItem("nawat_last_project_id");
         const matchedProj =
           (savedProjId && res.projects.find((p) => p.id === savedProjId)) ||
@@ -346,21 +338,6 @@ export default function HomePage() {
             }));
             if (mapped.length > 0) {
               setThreads(mapped);
-              // On refresh, if we are still on the empty initial thread, auto-restore the last opened or latest cloud thread!
-              if (activeThread.id === "thread-initial" && activeThread.messages.length === 0) {
-                const savedId =
-                  typeof window !== "undefined"
-                    ? window.localStorage.getItem("nawat_last_thread_id")
-                    : null;
-                const target =
-                  (savedId && mapped.find((t) => t.id === savedId)) || mapped[0];
-                if (target) {
-                  const msgs = await loadCloudThreadMessages(target.id);
-                  if (active) {
-                    setActiveThread({ ...target, messages: msgs || [] });
-                  }
-                }
-              }
             }
           }
         }

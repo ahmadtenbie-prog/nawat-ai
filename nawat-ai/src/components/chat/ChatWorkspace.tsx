@@ -14,8 +14,6 @@ import {
   Code2,
   Sparkles,
   Bot,
-  Wand2,
-  FolderCode,
 } from "lucide-react";
 import { CHAT_MODELS, estimateTurnCostUsd } from "@/lib/models";
 import { ChatAttachment, ChatMessage, ChatThread } from "@/lib/storage";
@@ -31,37 +29,6 @@ interface ChatWorkspaceProps {
   onSendCodeToStudio: (filename: string, code: string) => void;
   onEditImageInBanana: (imageUrl: string) => void;
 }
-
-const STARTER_PROMPTS = [
-  {
-    title: "إنشاء ملف Sheet / Excel جاهز",
-    desc: "ينشئ جدولاً منظماً للميزانية أو المهام أو البيانات جاهزاً للتصدير.",
-    prompt:
-      "اعمل لي جدول منظم لميزانية ومصاريف مشروع صغير شهرياً مع الإجمالي والملاحظات.",
-    icon: FileText,
-  },
-  {
-    title: "مراجعة وبناء كود احترافي",
-    desc: "اكتب لي مكون ويب متكامل مع شرح المعمارية وأفضل الممارسات الأمنية.",
-    prompt:
-      "صمم لي صفحة هبوط عربية عصرية لمنتج تقني باستخدام HTML و CSS مع نموذج تفاعلي نظيف.",
-    icon: Code2,
-  },
-  {
-    title: "رندر صورة عبر Nano Banana 2.1",
-    desc: "يوجّه طلبك تلقائياً لموديل Google Nano Banana 2.1 داخل الشات.",
-    prompt:
-      "ارسم صورة مكتب مبرمج عصري يطل على مدينة مستقبلية عند الفجر بإضاءة دافئة وتفاصيل واقعية 4K",
-    icon: Wand2,
-  },
-  {
-    title: "هندسة الأنظمة وتوفير التكلفة",
-    desc: "استشارة تقنية حول بناء وتأمين المشاريع السحابية بأقل تكلفة.",
-    prompt:
-      "اقترح لي معمارية SaaS آمنة وعالية الأداء تبدأ بتكلفة 0$ شهرياً وقابلة للتوسع لاحقاً.",
-    icon: FolderCode,
-  },
-];
 
 export default function ChatWorkspace({
   thread,
@@ -350,10 +317,10 @@ export default function ChatWorkspace({
           <section className="empty-hero" aria-labelledby="chat-welcome-heading">
             <div
               style={{
-                width: 48,
-                height: 48,
-                margin: "0 auto 16px",
-                borderRadius: "14px",
+                width: 44,
+                height: 44,
+                margin: "0 auto 14px",
+                borderRadius: "13px",
                 background: "var(--bg-surface)",
                 border: "1px solid var(--border-strong)",
                 display: "grid",
@@ -361,34 +328,9 @@ export default function ChatWorkspace({
                 color: "var(--accent)",
               }}
             >
-              <Sparkles size={22} />
+              <Sparkles size={20} />
             </div>
-            <h1 id="chat-welcome-heading">شو حابب نبني أو نحلل اليوم؟</h1>
-            <p>
-              اكتب سؤالك، الصق صورة بـ <code dir="ltr">Ctrl+V</code>، أو ارفع ملفات PDF وكود — والموجّه الذكي يختار{" "}
-              <strong>Claude 5.5</strong> و <strong>Nano Banana 2.1</strong> تلقائياً بأقل تكلفة.
-            </p>
-
-            <div className="starter-grid">
-              {STARTER_PROMPTS.map((item, idx) => {
-                const Icon = item.icon;
-                return (
-                  <button
-                    key={idx}
-                    id={`starter-prompt-${idx}`}
-                    type="button"
-                    className="starter-card"
-                    onClick={() => sendMessage(item.prompt)}
-                  >
-                    <div className="starter-card-title">
-                      <Icon size={16} style={{ color: "var(--accent)" }} />
-                      <span>{item.title}</span>
-                    </div>
-                    <div className="starter-card-desc">{item.desc}</div>
-                  </button>
-                );
-              })}
-            </div>
+            <h1 id="chat-welcome-heading">ماذا نعمل اليوم؟</h1>
           </section>
         ) : (
           <div className="chat-container">
@@ -712,7 +654,7 @@ export default function ChatWorkspace({
           <textarea
             id="chat-composer-textarea"
             className="composer-textarea"
-            placeholder="اكتب رسالتك لكلود، أو الصق صورة بـ Ctrl+V، أو اسحب ملف PDF / كود... (Enter للإرسال)"
+            placeholder="اسأل أو اطلب أي شيء..."
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onPaste={(e) => {
