@@ -245,12 +245,12 @@ export default function DailyReportModal({
           </button>
         </div>
 
-        <div style={{ display: "flex", gap: "8px", marginBottom: "16px" }}>
+        <div style={{ display: "flex", gap: "8px", marginBottom: "16px", flexWrap: "wrap" }}>
           <button
             type="button"
             onClick={() => setTab("today")}
-            className={tab === "today" ? "btn-primary" : "btn-secondary"}
-            style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "13px" }}
+            className={tab === "today" ? "btn btn-primary" : "btn btn-surface"}
+            style={{ fontSize: "13px" }}
           >
             <CalendarDays size={15} />
             <span>📅 شو عندي اليوم ({agendaTasks.length})</span>
@@ -258,8 +258,8 @@ export default function DailyReportModal({
           <button
             type="button"
             onClick={() => setTab("assistant")}
-            className={tab === "assistant" ? "btn-primary" : "btn-secondary"}
-            style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "13px" }}
+            className={tab === "assistant" ? "btn btn-primary" : "btn btn-surface"}
+            style={{ fontSize: "13px" }}
           >
             <Clock size={15} />
             <span>👤 تقرير المساعدة والوقت</span>
@@ -326,7 +326,7 @@ export default function DailyReportModal({
 
             <button
               type="button"
-              className="btn-secondary"
+              className="btn btn-surface"
               onClick={() => {
                 onClose();
                 onGoToProjects();
@@ -411,9 +411,9 @@ export default function DailyReportModal({
           <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
             <button
               type="button"
-              className="btn-primary"
+              className="btn btn-primary"
               onClick={handleSaveToDrive}
-              style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "12.5px" }}
+              style={{ fontSize: "12.5px" }}
             >
               <CloudUpload size={15} />
               <span>☁️ حفظ التقرير في Drive (نواة ai)</span>
@@ -421,9 +421,9 @@ export default function DailyReportModal({
 
             <button
               type="button"
-              className="btn-secondary"
+              className="btn btn-surface"
               onClick={handleDownloadForDrive}
-              style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "12.5px" }}
+              style={{ fontSize: "12.5px" }}
             >
               <Download size={15} />
               <span>📥 تنزيل لرفعه لـ Drive</span>
@@ -433,11 +433,8 @@ export default function DailyReportModal({
               href="https://drive.google.com/drive/my-drive"
               target="_blank"
               rel="noopener noreferrer"
-              className="btn-secondary"
+              className="btn btn-surface"
               style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "5px",
                 fontSize: "12.5px",
                 textDecoration: "none",
               }}

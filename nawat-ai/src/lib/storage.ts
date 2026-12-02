@@ -221,9 +221,9 @@ export async function ensureSeededArchive(): Promise<void> {
   if (typeof window === "undefined") return;
   const db = await getDb();
 
-  const existingProjects = await db.count("projects");
-  if (existingProjects === 0) {
-    await db.put("projects", DEFAULT_STARTER_PROJECT);
+  const starter = await db.get("projects", "starter-project");
+  if (starter && starter.updatedAt === DEFAULT_STARTER_PROJECT.updatedAt) {
+    await db.delete("projects", "starter-project");
   }
 
   const existingImages = await db.count("images");

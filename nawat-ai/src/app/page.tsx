@@ -39,7 +39,6 @@ import {
 import {
   ChatThread,
   CodeProject,
-  DEFAULT_STARTER_PROJECT,
   GalleryImage,
   deleteGalleryImage,
   deleteProject,
@@ -116,6 +115,39 @@ p { color: #a89f94; line-height: 1.6; }`,
   };
 }
 
+const INITIAL_EMPTY_PROJECT: CodeProject = {
+  id: "proj-empty",
+  name: "مشروع جديد",
+  updatedAt: 1764000000000,
+  history: [
+    {
+      id: "welcome-empty",
+      role: "assistant",
+      content: "مساحة العمل جاهزة! اكتب ما تريد بناءه بالأسفل أو أضف مشروعاً من القائمة.",
+      createdAt: 1764000000000,
+    },
+  ],
+  files: {
+    "index.html": `<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <title>مشروع جديد</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="box">
+    <h1>مشروع جديد</h1>
+    <p>اطلب من المساعد البرمجي تصميم أو برمجة أي فكرة.</p>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>`,
+    "styles.css": `body { background: #12100e; color: #f5efe6; font-family: system-ui, sans-serif; display: grid; place-items: center; min-height: 100vh; margin: 0; }`,
+    "app.js": ``,
+  },
+};
+
 export default function HomePage() {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<ActiveTab>("chat");
@@ -128,7 +160,7 @@ export default function HomePage() {
 
   const [projects, setProjects] = useState<CodeProject[]>([]);
   const [activeProject, setActiveProject] = useState<CodeProject>(
-    DEFAULT_STARTER_PROJECT
+    INITIAL_EMPTY_PROJECT
   );
 
   const [gallery, setGallery] = useState<GalleryImage[]>([]);
@@ -962,36 +994,40 @@ export default function HomePage() {
                 + مشروع
               </button>
             </div>
-            {projects.map((p) => (
-              <div
-                key={p.id}
-                className={`archive-item ${
-                  activeTab === "code" && activeProject.id === p.id ? "selected" : ""
-                }`}
-                onClick={() => {
-                  setActiveProject(p);
-                  if (typeof window !== "undefined") {
-                    window.localStorage.setItem("nawat_last_project_id", p.id);
-                  }
-                  setActiveTab("code");
-                  setSidebarOpen(false);
-                }}
-              >
-                <span className="archive-item-title">{p.name}</span>
-                <div style={{ display: "inline-flex", gap: "4px" }}>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleRenameProject(p);
-                    }}
-                    style={{ color: "var(--text-muted)" }}
-                    aria-label="إعادة تسمية المشروع"
-                    title="إعادة تسمية"
-                  >
-                    <Pencil size={13} />
-                  </button>
-                  {projects.length > 1 && (
+            {projects.length === 0 ? (
+              <div style={{ fontSize: "12px", color: "var(--text-muted)", padding: "4px 6px" }}>
+                لا توجد مشاريع برمجية بعد
+              </div>
+            ) : (
+              projects.map((p) => (
+                <div
+                  key={p.id}
+                  className={`archive-item ${
+                    activeTab === "code" && activeProject.id === p.id ? "selected" : ""
+                  }`}
+                  onClick={() => {
+                    setActiveProject(p);
+                    if (typeof window !== "undefined") {
+                      window.localStorage.setItem("nawat_last_project_id", p.id);
+                    }
+                    setActiveTab("code");
+                    setSidebarOpen(false);
+                  }}
+                >
+                  <span className="archive-item-title">{p.name}</span>
+                  <div style={{ display: "inline-flex", gap: "4px" }}>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleRenameProject(p);
+                      }}
+                      style={{ color: "var(--text-muted)" }}
+                      aria-label="إعادة تسمية المشروع"
+                      title="إعادة تسمية"
+                    >
+                      <Pencil size={13} />
+                    </button>
                     <button
                       type="button"
                       onClick={(e) => {
@@ -1004,10 +1040,10 @@ export default function HomePage() {
                     >
                       <Trash2 size={13} />
                     </button>
-                  )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))
+            )}
           </div>
 
           {/* Quick Gallery Count when searching */}
