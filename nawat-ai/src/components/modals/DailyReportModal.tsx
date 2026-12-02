@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { CalendarDays, Clock, CloudUpload, Download, ExternalLink, Loader2, X } from "lucide-react";
+import { buildApiKeyHeaders } from "@/lib/client-keys";
 
 interface ActivityReport {
   enabled: boolean;
@@ -43,7 +44,13 @@ const APPS_SCRIPT_SNIPPET = `function doPost(e) {
   var folderName = data.folderName || "نواة ai";
   var folders = DriveApp.getFoldersByName(folderName);
   var folder = folders.hasNext() ? folders.next() : DriveApp.createFolder(folderName);
-  var blob = Utilities.newBlob(data.htmlContent, "text/html", data.fileName + ".html");
+  var blob;
+  if (data.fileBase64) {
+    var bytes = Utilities.base64Decode(data.fileBase64);
+    blob = Utilities.newBlob(bytes, data.mimeType || "application/octet-stream", data.fileName || "nawat-file");
+  } else {
+    blob = Utilities.newBlob(data.htmlContent || "", "text/html", (data.fileName || "report") + ".html");
+  }
   var file = folder.createFile(blob);
   return ContentService.createTextOutput(JSON.stringify({ ok: true, url: file.getUrl() }))
     .setMimeType(ContentService.MimeType.JSON);
@@ -179,7 +186,10 @@ export default function DailyReportModal({
     try {
       const res = await fetch("/api/reports/drive", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...buildApiKeyHeaders(),
+        },
         body: JSON.stringify({
           folderName: "نواة ai",
           fileName: `نواة ai - تقرير ${today}`,

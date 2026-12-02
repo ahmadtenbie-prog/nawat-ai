@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Bookmark,
   BookOpen,
+  CloudUpload,
   ExternalLink,
   Globe,
   GraduationCap,
@@ -166,6 +167,8 @@ export default function ReferencesCollector({
   const [libFilter, setLibFilter] = useState<"all" | "books" | "graduation" | "favorite">("all");
   const [libSearch, setLibSearch] = useState("");
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [driveStatus, setDriveStatus] = useState<string | null>(null);
+  const [uploadingDriveKey, setUploadingDriveKey] = useState<string | null>(null);
 
   // Manual add form
   const [manualOpen, setManualOpen] = useState(false);
@@ -327,6 +330,100 @@ export default function ReferencesCollector({
     },
     [savedUrlSet, userRole, persistRefToCloud]
   );
+
+  const sendRefToDrive = useCallback(
+    async (item: { title: string; url: string; note?: string; source?: string }) => {
+      setUploadingDriveKey(item.url);
+      setDriveStatus(`جاري تحميل وإرسال «${item.title}» إلى Google Drive...`);
+      try {
+        const res = await fetch("/api/drive/upload", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...buildApiKeyHeaders(),
+          },
+          body: JSON.stringify({
+            sourceUrl: item.url,
+            title: item.title,
+            note: item.note,
+            source: item.source,
+            folderName: "نواة ai",
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!data.configured) {
+          setDriveStatus(
+            "⚠️ لربط Drive بنقرة واحدة: أضف رابط Google Drive Webhook (Apps Script) في «المفاتيح والنسخ» بالإعدادات."
+          );
+          return;
+        }
+        if (!res.ok || !data.ok) {
+          setDriveStatus(`⚠️ ${data.error || "تعذر الإرسال إلى Drive"}`);
+          return;
+        }
+        setDriveStatus(
+          data.uploadedAs === "file"
+            ? `✅ تم تحميل الملف وإرساله مباشرة لمجلد «نواة ai» في Google Drive!`
+            : `✅ تم حفظ بطاقة المرجع ورابطه في مجلد «نواة ai» على Google Drive!`
+        );
+      } catch {
+        setDriveStatus("⚠️ تعذر الاتصال بخدمة Drive.");
+      } finally {
+        setUploadingDriveKey(null);
+      }
+    },
+    []
+  );
+
+  const exportLibraryToDrive = useCallback(async () => {
+    if (savedRefs.length === 0) return;
+    setUploadingDriveKey("__library__");
+    setDriveStatus("جاري رفع مكتبة المراجع كاملة إلى Google Drive...");
+    const rowsHtml = savedRefs
+      .map(
+        (r) =>
+          `<li><strong>${r.title}</strong> — <a href="${r.url}" target="_blank" rel="noopener noreferrer">${r.url}</a>${r.note ? `<br><small>${r.note}</small>` : ""}</li>`
+      )
+      .join("");
+    const htmlContent = `<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>مكتبة المراجع المعمارية — نواة ai</title>
+<style>body{font-family:Arial,sans-serif;line-height:1.8;padding:28px;color:#1e293b}h1{color:#c26d38}li{margin-bottom:10px}</style>
+</head><body>
+<h1>مكتبة المراجع المعمارية (${savedRefs.length})</h1>
+<ul>${rowsHtml}</ul>
+</body></html>`;
+
+    try {
+      const res = await fetch("/api/drive/upload", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...buildApiKeyHeaders(),
+        },
+        body: JSON.stringify({
+          folderName: "نواة ai",
+          fileName: `مكتبة المراجع المعمارية - ${new Date().toISOString().slice(0, 10)}`,
+          htmlContent,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!data.configured) {
+        setDriveStatus(
+          "⚠️ لربط Drive: أضف رابط Google Drive Webhook (Apps Script) في «المفاتيح والنسخ» بالإعدادات."
+        );
+        return;
+      }
+      if (!res.ok || !data.ok) {
+        setDriveStatus(`⚠️ ${data.error || "تعذر رفع المكتبة إلى Drive"}`);
+        return;
+      }
+      setDriveStatus("✅ تم حفظ مكتبة المراجع كاملة في مجلد «نواة ai» على Google Drive!");
+    } catch {
+      setDriveStatus("⚠️ تعذر الاتصال بخدمة Drive.");
+    } finally {
+      setUploadingDriveKey(null);
+    }
+  }, [savedRefs]);
 
   const handleAddManual = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -665,6 +762,22 @@ export default function ReferencesCollector({
         </div>
       )}
 
+      {driveStatus && (
+        <div
+          style={{
+            marginBottom: "16px",
+            padding: "10px 14px",
+            borderRadius: "10px",
+            background: "var(--bg-elevated)",
+            border: "1px solid var(--border-strong)",
+            color: "var(--text-primary)",
+            fontSize: "13px",
+          }}
+        >
+          {driveStatus}
+        </div>
+      )}
+
       {/* Live Search Results */}
       {(results.length > 0 || searchSummary) && (
         <div style={{ marginBottom: "28px" }}>
@@ -823,13 +936,10 @@ export default function ReferencesCollector({
                     </a>
                     <button
                       type="button"
-                      className="btn-secondary"
+                      className="btn btn-surface"
                       disabled={isSaved}
                       onClick={() => handleSaveResult(item)}
                       style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "5px",
                         fontSize: "12.5px",
                         padding: "7px 10px",
                         opacity: isSaved ? 0.65 : 1,
@@ -837,6 +947,17 @@ export default function ReferencesCollector({
                     >
                       <Bookmark size={14} />
                       <span>{isSaved ? "محفوظ ✓" : "حفظ"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-surface"
+                      disabled={uploadingDriveKey === item.url}
+                      onClick={() => sendRefToDrive(item)}
+                      style={{ fontSize: "12.5px", padding: "7px 10px" }}
+                      title="تحميل وإرسال إلى Google Drive"
+                    >
+                      <CloudUpload size={14} />
+                      <span>{uploadingDriveKey === item.url ? "جاري الرفع..." : "Drive"}</span>
                     </button>
                   </div>
                 </div>
@@ -901,6 +1022,22 @@ export default function ReferencesCollector({
                 }}
               />
             </div>
+
+            {savedRefs.length > 0 && (
+              <button
+                type="button"
+                className="btn btn-surface"
+                disabled={uploadingDriveKey === "__library__"}
+                onClick={exportLibraryToDrive}
+                style={{ fontSize: "12px", padding: "6px 10px" }}
+                title="حفظ مكتبة المراجع كاملة في مجلد نواة ai على Google Drive"
+              >
+                <CloudUpload size={14} />
+                <span>
+                  {uploadingDriveKey === "__library__" ? "جاري الرفع..." : "حفظ الكل في Drive"}
+                </span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -1043,25 +1180,35 @@ export default function ReferencesCollector({
                   )}
                 </div>
 
-                <a
-                  href={ref.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn-secondary"
-                  style={{
-                    textAlign: "center",
-                    textDecoration: "none",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    gap: "5px",
-                    fontSize: "12.5px",
-                    padding: "7px 10px",
-                  }}
-                >
-                  <ExternalLink size={14} />
-                  <span>فتح الرابط</span>
-                </a>
+                <div style={{ display: "flex", gap: "8px" }}>
+                  <a
+                    href={ref.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-surface"
+                    style={{
+                      flex: 1,
+                      textAlign: "center",
+                      textDecoration: "none",
+                      fontSize: "12.5px",
+                      padding: "7px 10px",
+                    }}
+                  >
+                    <ExternalLink size={14} />
+                    <span>فتح الرابط</span>
+                  </a>
+                  <button
+                    type="button"
+                    className="btn btn-surface"
+                    disabled={uploadingDriveKey === ref.url}
+                    onClick={() => sendRefToDrive(ref)}
+                    style={{ fontSize: "12.5px", padding: "7px 10px" }}
+                    title="تحميل وإرسال إلى Google Drive"
+                  >
+                    <CloudUpload size={14} />
+                    <span>{uploadingDriveKey === ref.url ? "جاري الرفع..." : "Drive"}</span>
+                  </button>
+                </div>
               </div>
             ))}
           </div>

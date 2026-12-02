@@ -3,18 +3,19 @@ export interface LocalCustomKeys {
   anthropicKey: string;
   geminiKey: string;
   falKey: string;
+  driveWebhookUrl?: string;
 }
 
 const STORAGE_KEY = "ai_studio_owner_keys_v1";
 
 export function loadOwnerCustomKeys(): LocalCustomKeys {
   if (typeof window === "undefined") {
-    return { openrouterKey: "", anthropicKey: "", geminiKey: "", falKey: "" };
+    return { openrouterKey: "", anthropicKey: "", geminiKey: "", falKey: "", driveWebhookUrl: "" };
   }
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      return { openrouterKey: "", anthropicKey: "", geminiKey: "", falKey: "" };
+      return { openrouterKey: "", anthropicKey: "", geminiKey: "", falKey: "", driveWebhookUrl: "" };
     }
     const parsed = JSON.parse(raw);
     return {
@@ -22,9 +23,10 @@ export function loadOwnerCustomKeys(): LocalCustomKeys {
       anthropicKey: parsed.anthropicKey || "",
       geminiKey: parsed.geminiKey || "",
       falKey: parsed.falKey || "",
+      driveWebhookUrl: parsed.driveWebhookUrl || "",
     };
   } catch {
-    return { openrouterKey: "", anthropicKey: "", geminiKey: "", falKey: "" };
+    return { openrouterKey: "", anthropicKey: "", geminiKey: "", falKey: "", driveWebhookUrl: "" };
   }
 }
 
@@ -40,5 +42,6 @@ export function buildApiKeyHeaders(): Record<string, string> {
   if (keys.anthropicKey) headers["x-custom-anthropic-key"] = keys.anthropicKey;
   if (keys.geminiKey) headers["x-custom-gemini-key"] = keys.geminiKey;
   if (keys.falKey) headers["x-custom-fal-key"] = keys.falKey;
+  if (keys.driveWebhookUrl) headers["x-drive-webhook"] = keys.driveWebhookUrl;
   return headers;
 }

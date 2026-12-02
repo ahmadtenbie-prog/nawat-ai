@@ -433,6 +433,21 @@ export default function SettingsModal({
             </div>
           </div>
 
+          <div className="field-group">
+            <label htmlFor="drive-webhook-input" className="field-label">
+              <span>رابط Google Drive Webhook (Apps Script) — لحفظ الملفات والمراجع والتقارير في Drive</span>
+            </label>
+            <input
+              id="drive-webhook-input"
+              type="url"
+              dir="ltr"
+              placeholder="https://script.google.com/macros/s/.../exec"
+              value={keys.driveWebhookUrl || ""}
+              onChange={(e) => setKeys({ ...keys, driveWebhookUrl: e.target.value })}
+              className="field-input"
+            />
+          </div>
+
           {savedNotice && (
             <div
               style={{

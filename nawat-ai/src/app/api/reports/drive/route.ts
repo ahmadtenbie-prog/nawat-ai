@@ -7,11 +7,12 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
   }
 
-  const webhookUrl = (process.env.GOOGLE_DRIVE_WEBHOOK_URL || "").trim();
+  const headerWebhook = (req.headers.get("x-drive-webhook") || "").trim();
+  const webhookUrl = headerWebhook || (process.env.GOOGLE_DRIVE_WEBHOOK_URL || "").trim();
   if (!webhookUrl) {
     return NextResponse.json({
       configured: false,
-      error: "GOOGLE_DRIVE_WEBHOOK_URL غير مضبوط في Vercel بعد",
+      error: "GOOGLE_DRIVE_WEBHOOK_URL غير مضبوط في الإعدادات أو Vercel بعد",
     });
   }
 
