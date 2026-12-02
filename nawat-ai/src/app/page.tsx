@@ -16,12 +16,17 @@ import {
   CheckCircle2,
   AlertCircle,
   KanbanSquare,
+  BookMarked,
+  Pencil,
+  BarChart3,
 } from "lucide-react";
 import ChatWorkspace from "@/components/chat/ChatWorkspace";
 import ProjectsBoard, { ProjectTask } from "@/components/projects/ProjectsBoard";
+import ReferencesCollector from "@/components/references/ReferencesCollector";
 import CodingStudio from "@/components/workspace/CodingStudio";
 import ImageStudio from "@/components/studio/ImageStudio";
 import SettingsModal from "@/components/modals/SettingsModal";
+import DailyReportModal from "@/components/modals/DailyReportModal";
 import {
   ChatThread,
   CodeProject,
@@ -37,8 +42,9 @@ import {
   searchArchive,
 } from "@/lib/storage";
 import { buildApiKeyHeaders } from "@/lib/client-keys";
+import { nowMs } from "@/lib/id";
 
-type ActiveTab = "chat" | "projects" | "code" | "image";
+type ActiveTab = "chat" | "projects" | "references" | "code" | "image";
 
 const INITIAL_THREAD: ChatThread = {
   id: "thread-initial",
@@ -122,6 +128,11 @@ export default function HomePage() {
   const [userRole, setUserRole] = useState<"owner" | "assistant">("owner");
   const [hasSupabase, setHasSupabase] = useState(false);
   const [activeTasksCount, setActiveTasksCount] = useState(0);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [openRouterSpend, setOpenRouterSpend] = useState<{
+    usage: number;
+    limitRemaining: number | null;
+  } | null>(null);
 
   const reloadArchiveLists = useCallback(async (q = "") => {
     const res = await searchArchive(q);
@@ -234,6 +245,12 @@ export default function HomePage() {
   }, [router]);
 
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem("nawat_active_tab_v1", activeTab);
+    }
+  }, [activeTab]);
+
+  useEffect(() => {
     let cancelled = false;
     ensureSeededArchive()
       .then(() => searchArchive(""))
@@ -242,11 +259,32 @@ export default function HomePage() {
         setThreads(res.threads);
         setProjects(res.projects);
         setGallery(res.images);
-        if (res.threads.length > 0) setActiveThread(res.threads[0]);
-        if (res.projects.length > 0) setActiveProject(res.projects[0]);
+        const savedTab = window.localStorage.getItem("nawat_active_tab_v1") as ActiveTab | null;
+        if (
+          savedTab === "chat" ||
+          savedTab === "projects" ||
+          savedTab === "references" ||
+          savedTab === "code" ||
+          savedTab === "image"
+        ) {
+          setActiveTab(savedTab);
+        }
+        const savedThreadId = window.localStorage.getItem("nawat_last_thread_id");
+        if (savedThreadId !== "new") {
+          const matchedThread =
+            (savedThreadId && res.threads.find((t) => t.id === savedThreadId)) ||
+            res.threads[0];
+          if (matchedThread) setActiveThread(matchedThread);
+        }
+
+        const savedProjId = window.localStorage.getItem("nawat_last_project_id");
+        const matchedProj =
+          (savedProjId && res.projects.find((p) => p.id === savedProjId)) ||
+          res.projects[0];
+        if (matchedProj) setActiveProject(matchedProj);
       });
 
-    fetch("/api/status", { headers: buildApiKeyHeaders() })
+    fetch("/api/status?usage=1", { headers: buildApiKeyHeaders() })
       .then((r) => {
         if (r.status === 401) {
           router.replace("/login");
@@ -268,6 +306,15 @@ export default function HomePage() {
                 data.activeFal
             )
           );
+          if (data.openRouterUsage) {
+            setOpenRouterSpend({
+              usage: Number(data.openRouterUsage.usage || 0),
+              limitRemaining:
+                data.openRouterUsage.limitRemaining != null
+                  ? Number(data.openRouterUsage.limitRemaining)
+                  : null,
+            });
+          }
         }
       })
       .catch(() => {});
@@ -384,8 +431,40 @@ export default function HomePage() {
     }
   }
 
+  async function handleRenameThread(thread: ChatThread) {
+    const nextRaw = window.prompt("الاسم الجديد للمحادثة:", thread.title);
+    const nextTitle = (nextRaw || "").trim();
+    if (!nextTitle || nextTitle === thread.title) return;
+
+    const updated: ChatThread = { ...thread, title: nextTitle, updatedAt: nowMs() };
+    await saveThread(updated);
+    setThreads((prev) => prev.map((t) => (t.id === thread.id ? updated : t)));
+    if (activeThread.id === thread.id) {
+      setActiveThread(updated);
+    }
+    if (hasSupabase) {
+      await fetch("/api/team/threads", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: updated.id,
+          title: updated.title,
+          created_by: updated.createdBy || userRole,
+          is_private:
+            typeof updated.isPrivate === "boolean"
+              ? updated.isPrivate
+              : (updated.createdBy || userRole) === "owner",
+          model: updated.model,
+        }),
+      }).catch(() => {});
+    }
+  }
+
   async function handleProjectChange(updated: CodeProject) {
     setActiveProject(updated);
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem("nawat_last_project_id", updated.id);
+    }
     await saveProject(updated);
     await reloadArchiveLists(searchQuery);
   }
@@ -394,17 +473,37 @@ export default function HomePage() {
     const fresh = makeFreshProject(projects.length + 1);
     await saveProject(fresh);
     setActiveProject(fresh);
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem("nawat_last_project_id", fresh.id);
+    }
     await reloadArchiveLists(searchQuery);
     setActiveTab("code");
     setSidebarOpen(false);
   }
 
+  async function handleRenameProject(proj: CodeProject) {
+    const nextRaw = window.prompt("الاسم الجديد للمشروع:", proj.name);
+    const nextName = (nextRaw || "").trim();
+    if (!nextName || nextName === proj.name) return;
+
+    const updated: CodeProject = { ...proj, name: nextName, updatedAt: nowMs() };
+    await saveProject(updated);
+    if (activeProject.id === proj.id) {
+      setActiveProject(updated);
+    }
+    await reloadArchiveLists(searchQuery);
+  }
+
   async function handleRemoveProject(id: string) {
     if (projects.length <= 1) return;
+    if (!window.confirm("هل تريد حذف هذا المشروع البرمجي؟")) return;
     await deleteProject(id);
     const res = await reloadArchiveLists(searchQuery);
     if (activeProject.id === id && res.projects[0]) {
       setActiveProject(res.projects[0]);
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem("nawat_last_project_id", res.projects[0].id);
+      }
     }
   }
 
@@ -542,6 +641,22 @@ export default function HomePage() {
           </button>
 
           <button
+            id="nav-references-tab"
+            type="button"
+            className={`nav-tab-btn ${activeTab === "references" ? "active" : ""}`}
+            onClick={() => {
+              setActiveTab("references");
+              setSidebarOpen(false);
+            }}
+          >
+            <span className="nav-tab-left">
+              <BookMarked size={17} className="nav-icon" />
+              <span>جامع المراجع</span>
+            </span>
+            <span className="badge-gold">عمارة</span>
+          </button>
+
+          <button
             id="nav-code-tab"
             type="button"
             className={`nav-tab-btn ${activeTab === "code" ? "active" : ""}`}
@@ -614,6 +729,9 @@ export default function HomePage() {
                         activeTab === "chat" && activeThread.id === t.id ? "selected" : ""
                       }`}
                       onClick={async () => {
+                        if (typeof window !== "undefined") {
+                          window.localStorage.setItem("nawat_last_thread_id", t.id);
+                        }
                         const cloudMsgs = await loadCloudThreadMessages(t.id);
                         setActiveThread({ ...t, messages: cloudMsgs || t.messages });
                         setActiveTab("chat");
@@ -621,17 +739,32 @@ export default function HomePage() {
                       }}
                     >
                       <span className="archive-item-title">👤 {t.title}</span>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleRemoveThread(t.id);
-                        }}
-                        style={{ color: "var(--text-muted)" }}
-                        aria-label="حذف المحادثة"
-                      >
-                        <Trash2 size={13} />
-                      </button>
+                      <div style={{ display: "inline-flex", gap: "4px" }}>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleRenameThread(t);
+                          }}
+                          style={{ color: "var(--text-muted)" }}
+                          aria-label="إعادة تسمية المحادثة"
+                          title="إعادة تسمية"
+                        >
+                          <Pencil size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleRemoveThread(t.id);
+                          }}
+                          style={{ color: "var(--text-muted)" }}
+                          aria-label="حذف المحادثة"
+                          title="حذف"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
                     </div>
                   ))
               )}
@@ -674,6 +807,9 @@ export default function HomePage() {
                       activeTab === "chat" && activeThread.id === t.id ? "selected" : ""
                     }`}
                     onClick={async () => {
+                      if (typeof window !== "undefined") {
+                        window.localStorage.setItem("nawat_last_thread_id", t.id);
+                      }
                       if (hasSupabase) {
                         const cloudMsgs = await loadCloudThreadMessages(t.id);
                         setActiveThread({ ...t, messages: cloudMsgs || t.messages });
@@ -688,17 +824,32 @@ export default function HomePage() {
                       {userRole === "owner" && hasSupabase ? "🔒 " : ""}
                       {t.title}
                     </span>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleRemoveThread(t.id);
-                      }}
-                      style={{ color: "var(--text-muted)" }}
-                      aria-label="حذف المحادثة"
-                    >
-                      <Trash2 size={13} />
-                    </button>
+                    <div style={{ display: "inline-flex", gap: "4px" }}>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleRenameThread(t);
+                        }}
+                        style={{ color: "var(--text-muted)" }}
+                        aria-label="إعادة تسمية المحادثة"
+                        title="إعادة تسمية"
+                      >
+                        <Pencil size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleRemoveThread(t.id);
+                        }}
+                        style={{ color: "var(--text-muted)" }}
+                        aria-label="حذف المحادثة"
+                        title="حذف"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
                   </div>
                 ))
             )}
@@ -724,24 +875,42 @@ export default function HomePage() {
                 }`}
                 onClick={() => {
                   setActiveProject(p);
+                  if (typeof window !== "undefined") {
+                    window.localStorage.setItem("nawat_last_project_id", p.id);
+                  }
                   setActiveTab("code");
                   setSidebarOpen(false);
                 }}
               >
                 <span className="archive-item-title">{p.name}</span>
-                {projects.length > 1 && (
+                <div style={{ display: "inline-flex", gap: "4px" }}>
                   <button
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      handleRemoveProject(p.id);
+                      handleRenameProject(p);
                     }}
                     style={{ color: "var(--text-muted)" }}
-                    aria-label="حذف المشروع"
+                    aria-label="إعادة تسمية المشروع"
+                    title="إعادة تسمية"
                   >
-                    <Trash2 size={13} />
+                    <Pencil size={13} />
                   </button>
-                )}
+                  {projects.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleRemoveProject(p.id);
+                      }}
+                      style={{ color: "var(--text-muted)" }}
+                      aria-label="حذف المشروع"
+                      title="حذف"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  )}
+                </div>
               </div>
             ))}
           </div>
@@ -816,6 +985,7 @@ export default function HomePage() {
             <div style={{ fontWeight: 700, fontSize: "15px" }}>
               {activeTab === "chat" && activeThread.title}
               {activeTab === "projects" && "المشاريع والمهام — لوحة العمل (Trello)"}
+              {activeTab === "references" && "مساعد جامع المراجع المعمارية — كتب ومشاريع تخرج"}
               {activeTab === "code" && activeProject.name}
               {activeTab === "image" && "استوديو الصور والتعديل — Nano Banana 2.1"}
             </div>
@@ -830,13 +1000,45 @@ export default function HomePage() {
                 style={{ padding: "5px 10px" }}
               >
                 {activeThread.createdBy === "assistant"
-                  ? "👤 محادثة المساعدة"
+                  ? "👁️ معاينة محادثة المساعدة"
                   : "🔒 خاص بك تلقائياً"}
               </span>
             )}
-            {hasSupabase && (
+            {userRole === "owner" && openRouterSpend && (
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(true)}
+                className="badge-subtle"
+                style={{ padding: "5px 10px", cursor: "pointer" }}
+                title="الاستهلاك الفعلي التراكمي من OpenRouter"
+              >
+                💳 المصروف: ${openRouterSpend.usage.toFixed(4)}
+                {openRouterSpend.limitRemaining != null
+                  ? ` · المتبقي: $${openRouterSpend.limitRemaining.toFixed(2)}`
+                  : ""}
+              </button>
+            )}
+            {userRole === "owner" && (
+              <button
+                type="button"
+                onClick={() => setReportOpen(true)}
+                className="badge-gold"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "5px",
+                  padding: "5px 10px",
+                  cursor: "pointer",
+                }}
+                title="مهام اليوم + تقرير نشاط المساعدة + التصدير إلى Drive"
+              >
+                <BarChart3 size={13} />
+                <span>التقرير اليومي</span>
+              </button>
+            )}
+            {hasSupabase && userRole === "owner" && (
               <span className="badge-success" style={{ padding: "5px 10px" }}>
-                🟢 {userRole === "owner" ? "👑 المدير • مزامنة حية" : "👤 المساعدة • مزامنة حية"}
+                🟢 👑 المدير • مزامنة حية
               </span>
             )}
             {userRole === "owner" && (
@@ -890,6 +1092,13 @@ export default function HomePage() {
           />
         )}
 
+        {activeTab === "references" && (
+          <ReferencesCollector
+            userRole={userRole}
+            cloudSyncEnabled={hasSupabase}
+          />
+        )}
+
         {activeTab === "code" && (
           <CodingStudio
             project={activeProject}
@@ -914,6 +1123,14 @@ export default function HomePage() {
           onClose={() => setSettingsOpen(false)}
           onKeysUpdated={checkApiConnection}
           onBackupRestored={() => reloadArchiveLists(searchQuery)}
+        />
+      )}
+
+      {userRole === "owner" && (
+        <DailyReportModal
+          open={reportOpen}
+          onClose={() => setReportOpen(false)}
+          onGoToProjects={() => setActiveTab("projects")}
         />
       )}
     </div>

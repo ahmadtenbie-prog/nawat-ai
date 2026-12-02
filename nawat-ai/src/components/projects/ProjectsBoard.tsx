@@ -17,6 +17,7 @@ import {
   Eye,
   ListTodo,
   FolderKanban,
+  Pencil,
 } from "lucide-react";
 import { makeId, nowMs } from "@/lib/id";
 
@@ -172,6 +173,10 @@ function unpackCloudRows(rows: Array<Record<string, unknown>>): {
   const tasks: ProjectTask[] = [];
 
   for (const row of rows) {
+    const rowId = String(row.id || "");
+    if (rowId.startsWith("ref-item-") || rowId.startsWith("activity-assistant-")) {
+      continue;
+    }
     const rawNotes = Array.isArray(row.notes) ? (row.notes as TaskNote[]) : [];
     const defMeta = rawNotes.find((n) => n.id === PROJECT_DEF_ID);
     if (defMeta || String(row.id || "").startsWith("project-board-")) {
@@ -229,12 +234,31 @@ export default function ProjectsBoard({
 }: ProjectsBoardProps) {
   const [tasks, setTasks] = useState<ProjectTask[]>(() => loadLocalTasks());
   const [projectBoards, setProjectBoards] = useState<string[]>(() => loadLocalProjects());
-  const [activeProjectName, setActiveProjectName] = useState<string>(DEFAULT_PROJECT);
+  const [activeProjectName, setActiveProjectName] = useState<string>(() => {
+    if (typeof window === "undefined") return DEFAULT_PROJECT;
+    return localStorage.getItem("nawat_active_project_board_v1") || DEFAULT_PROJECT;
+  });
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      localStorage.setItem("nawat_active_project_board_v1", activeProjectName);
+    }
+  }, [activeProjectName]);
   const [addingProject, setAddingProject] = useState(false);
   const [newProjectInput, setNewProjectInput] = useState("");
 
   const [searchQuery, setSearchQuery] = useState("");
   const [priorityFilter, setPriorityFilter] = useState<"all" | TaskPriority>("all");
+  const [hideDone, setHideDone] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    return localStorage.getItem("nawat_hide_done_tasks_v1") === "1";
+  });
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      localStorage.setItem("nawat_hide_done_tasks_v1", hideDone ? "1" : "0");
+    }
+  }, [hideDone]);
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dragOverCol, setDragOverCol] = useState<TaskStatus | null>(null);
 
@@ -400,6 +424,77 @@ export default function ProjectsBoard({
     setNewProjectInput("");
     setAddingProject(false);
     persistProjectBoardToCloud(clean);
+  }
+
+  function projectBoardRowId(name: string): string {
+    return `project-board-${Array.from(name)
+      .map((ch) => ch.charCodeAt(0).toString(16))
+      .join("")
+      .slice(0, 48)}`;
+  }
+
+  async function handleRenameProjectBoard(oldName: string) {
+    const nextRaw = window.prompt("الاسم الجديد للمشروع:", oldName);
+    const nextName = (nextRaw || "").trim();
+    if (!nextName || nextName === oldName) return;
+
+    setProjectBoards((prev) => {
+      const next = Array.from(
+        new Set(prev.map((p) => (p === oldName ? nextName : p)))
+      );
+      saveLocalProjects(next);
+      return next;
+    });
+    if (activeProjectName === oldName) {
+      setActiveProjectName(nextName);
+    }
+    const affected = tasks.filter((t) => (t.project || DEFAULT_PROJECT) === oldName);
+    setTasks((prev) => {
+      const next = prev.map((t) =>
+        (t.project || DEFAULT_PROJECT) === oldName ? { ...t, project: nextName } : t
+      );
+      saveLocalTasks(next);
+      return next;
+    });
+
+    if (cloudSyncEnabled) {
+      await fetch(`/api/team/tasks?id=${encodeURIComponent(projectBoardRowId(oldName))}`, {
+        method: "DELETE",
+      }).catch(() => {});
+      await persistProjectBoardToCloud(nextName);
+      for (const t of affected) {
+        await persistTaskToCloud({ ...t, project: nextName });
+      }
+    }
+  }
+
+  async function handleDeleteProjectBoard(projName: string) {
+    if (projectBoards.length <= 1) return;
+    if (!window.confirm(`حذف مشروع "${projName}" وكل مهامه؟`)) return;
+
+    const remaining = projectBoards.filter((p) => p !== projName);
+    saveLocalProjects(remaining);
+    setProjectBoards(remaining);
+    if (activeProjectName === projName) {
+      setActiveProjectName(remaining[0] || DEFAULT_PROJECT);
+    }
+    const toDelete = tasks.filter((t) => (t.project || DEFAULT_PROJECT) === projName);
+    setTasks((prev) => {
+      const next = prev.filter((t) => (t.project || DEFAULT_PROJECT) !== projName);
+      saveLocalTasks(next);
+      return next;
+    });
+
+    if (cloudSyncEnabled) {
+      await fetch(`/api/team/tasks?id=${encodeURIComponent(projectBoardRowId(projName))}`, {
+        method: "DELETE",
+      }).catch(() => {});
+      for (const t of toDelete) {
+        await fetch(`/api/team/tasks?id=${encodeURIComponent(t.id)}`, {
+          method: "DELETE",
+        }).catch(() => {});
+      }
+    }
   }
 
   function openCreateForColumn(col: TaskStatus) {
@@ -600,6 +695,47 @@ export default function ProjectsBoard({
               >
                 {openCount}
               </span>
+              {isSelected && (
+                <>
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    title="إعادة تسمية المشروع"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleRenameProjectBoard(projName);
+                    }}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      opacity: 0.85,
+                      padding: "2px",
+                    }}
+                  >
+                    <Pencil size={12} />
+                  </span>
+                  {projectBoards.length > 1 && (
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      title="حذف المشروع"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDeleteProjectBoard(projName);
+                      }}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        color: "var(--danger)",
+                        opacity: 0.85,
+                        padding: "2px",
+                      }}
+                    >
+                      <Trash2 size={12} />
+                    </span>
+                  )}
+                </>
+              )}
             </button>
           );
         })}
@@ -727,6 +863,18 @@ export default function ProjectsBoard({
             <option value="medium">🟡 متوسط</option>
             <option value="low">🟢 عادي</option>
           </select>
+
+          <button
+            type="button"
+            onClick={() => setHideDone((v) => !v)}
+            className={hideDone ? "btn-primary" : "btn-secondary"}
+            style={{ padding: "7px 12px", fontSize: "12.5px", borderRadius: "999px" }}
+            title="إخفاء أو إظهار المهام المكتملة"
+          >
+            {hideDone
+              ? `👁️ إظهار المكتملة (${filteredTasks.filter((t) => t.status === "done").length})`
+              : "🙈 إخفاء المكتملة"}
+          </button>
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12px", color: "var(--text-muted)" }}>
@@ -737,8 +885,10 @@ export default function ProjectsBoard({
           ) : (
             <span>
               {cloudSyncEnabled
-                ? "🟢 المهام والملاحظات تتزامن لحظياً بين المدير والمساعدة"
-                : "💾 حفظ محلي (تتزامن تلقائياً بعد الربط بـ Supabase)"}
+                ? userRole === "assistant"
+                  ? "🟢 محفوظ ومزامن"
+                  : "🟢 المهام والملاحظات تتزامن لحظياً"
+                : "💾 حفظ محلي"}
             </span>
           )}
         </div>
@@ -752,11 +902,13 @@ export default function ProjectsBoard({
           overflowY: "hidden",
           padding: "16px",
           display: "grid",
-          gridTemplateColumns: "repeat(4, minmax(265px, 1fr))",
+          gridTemplateColumns: hideDone
+            ? "repeat(3, minmax(265px, 1fr))"
+            : "repeat(4, minmax(265px, 1fr))",
           gap: "14px",
         }}
       >
-        {COLUMNS.map((col, colIdx) => {
+        {(hideDone ? COLUMNS.filter((c) => c.id !== "done") : COLUMNS).map((col, colIdx) => {
           const ColIcon = col.icon;
           const colTasks = filteredTasks.filter((t) => t.status === col.id);
           const isDropTarget = dragOverCol === col.id;
@@ -899,6 +1051,28 @@ export default function ProjectsBoard({
                           >
                             {pMeta.label}
                           </span>
+                          {task.status !== "done" && (
+                            <button
+                              type="button"
+                              title="تسكير المهمة (نقل للمكتمل)"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleMoveTask(task, "done");
+                              }}
+                              style={{
+                                fontSize: "11px",
+                                padding: "2px 8px",
+                                borderRadius: "999px",
+                                background: "var(--success-soft)",
+                                color: "var(--success)",
+                                border: "1px solid rgba(78, 189, 140, 0.35)",
+                                cursor: "pointer",
+                                fontWeight: 700,
+                              }}
+                            >
+                              ✓ تسكير
+                            </button>
+                          )}
                           <span style={{ fontSize: "11px", color: "var(--text-muted)" }}>
                             {task.assignedTo === "assistant" ? "👤 للمساعدة" : "👑 للمدير"}
                           </span>

@@ -660,7 +660,22 @@ export default function ChatWorkspace({
         )}
       </div>
 
-      {/* Composer */}
+      {/* Composer (hidden in read-only preview of assistant threads) */}
+      {userRole === "owner" && thread.createdBy === "assistant" ? (
+        <div
+          className="composer-dock"
+          style={{
+            padding: "12px 16px",
+            textAlign: "center",
+            color: "var(--text-secondary)",
+            fontSize: "13px",
+            background: "var(--bg-sidebar)",
+            borderTop: "1px solid var(--border-subtle)",
+          }}
+        >
+          👁️ وضع المعاينة فقط (للقراءة) — المساعدة لا ترى أنك تشاهد هذه المحادثة ولا يمكن التعديل عليها.
+        </div>
+      ) : (
       <div className="composer-dock">
         <div
           className="composer-box"
@@ -810,6 +825,7 @@ export default function ChatWorkspace({
           </div>
         </div>
       </div>
+      )}
     </div>
   );
 }
