@@ -45,8 +45,22 @@ export default function ChatWorkspace({
   const [webSearch, setWebSearch] = useState(false);
   const [uploadingFile, setUploadingFile] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [monaGreeting, setMonaGreeting] = useState("أهلاً يا منى! نورتي نواة AI ✨");
   const scrollEndRef = useRef<HTMLDivElement>(null);
   const filePickerRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const greetings = [
+      "أهلاً يا منى! نورتي نواة AI ✨",
+      "مرحباً منى، جاهزين ننجز معاً اليوم؟",
+      "أهلاً بكِ يا منى — يوم عمل مثمر وموفق 🌿",
+      "يا هلا منى! كيف فيني ساعدك اليوم؟",
+      "منورة يا منى! اكتبي طلبك وبنبدأ فوراً ✨",
+    ];
+    const picked = greetings[Math.floor(Math.random() * greetings.length)];
+    const raf = requestAnimationFrame(() => setMonaGreeting(picked));
+    return () => cancelAnimationFrame(raf);
+  }, []);
 
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -326,11 +340,29 @@ export default function ChatWorkspace({
                 display: "grid",
                 placeItems: "center",
                 color: "var(--accent)",
+                fontSize: thread.assistantIcon ? "22px" : undefined,
               }}
             >
-              <Sparkles size={20} />
+              {thread.assistantIcon ? thread.assistantIcon : <Sparkles size={20} />}
             </div>
-            <h1 id="chat-welcome-heading">ماذا نعمل اليوم؟</h1>
+            <h1 id="chat-welcome-heading">
+              {thread.assistantName
+                ? thread.assistantName
+                : userRole === "assistant"
+                  ? monaGreeting
+                  : "ماذا نعمل اليوم؟"}
+            </h1>
+            {thread.assistantSpecialty && (
+              <p
+                style={{
+                  marginTop: "8px",
+                  color: "var(--text-secondary)",
+                  fontSize: "14px",
+                }}
+              >
+                {thread.assistantSpecialty}
+              </p>
+            )}
           </section>
         ) : (
           <div className="chat-container">

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   MessageSquare,
@@ -19,6 +20,7 @@ import {
   BookMarked,
   Pencil,
   BarChart3,
+  Bot,
 } from "lucide-react";
 import ChatWorkspace from "@/components/chat/ChatWorkspace";
 import ProjectsBoard, { ProjectTask } from "@/components/projects/ProjectsBoard";
@@ -27,6 +29,13 @@ import CodingStudio from "@/components/workspace/CodingStudio";
 import ImageStudio from "@/components/studio/ImageStudio";
 import SettingsModal from "@/components/modals/SettingsModal";
 import DailyReportModal from "@/components/modals/DailyReportModal";
+import CreateAssistantModal from "@/components/modals/CreateAssistantModal";
+import {
+  CustomAssistant,
+  deleteCustomAssistant,
+  loadCustomAssistants,
+  saveCustomAssistant,
+} from "@/lib/assistants";
 import {
   ChatThread,
   CodeProject,
@@ -42,7 +51,7 @@ import {
   searchArchive,
 } from "@/lib/storage";
 import { buildApiKeyHeaders } from "@/lib/client-keys";
-import { nowMs } from "@/lib/id";
+import { makeId, nowMs } from "@/lib/id";
 
 type ActiveTab = "chat" | "projects" | "references" | "code" | "image";
 
@@ -129,6 +138,9 @@ export default function HomePage() {
   const [hasSupabase, setHasSupabase] = useState(false);
   const [activeTasksCount, setActiveTasksCount] = useState(0);
   const [reportOpen, setReportOpen] = useState(false);
+  const [assistants, setAssistants] = useState<CustomAssistant[]>([]);
+  const [assistantModalOpen, setAssistantModalOpen] = useState(false);
+  const [editingAssistant, setEditingAssistant] = useState<CustomAssistant | null>(null);
   const [openRouterSpend, setOpenRouterSpend] = useState<{
     usage: number;
     limitRemaining: number | null;
@@ -245,30 +257,15 @@ export default function HomePage() {
   }, [router]);
 
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      window.localStorage.setItem("nawat_active_tab_v1", activeTab);
-    }
-  }, [activeTab]);
-
-  useEffect(() => {
     let cancelled = false;
     ensureSeededArchive()
       .then(() => searchArchive(""))
       .then((res) => {
         if (cancelled) return;
+        setAssistants(loadCustomAssistants());
         setThreads(res.threads);
         setProjects(res.projects);
         setGallery(res.images);
-        const savedTab = window.localStorage.getItem("nawat_active_tab_v1") as ActiveTab | null;
-        if (
-          savedTab === "chat" ||
-          savedTab === "projects" ||
-          savedTab === "references" ||
-          savedTab === "code" ||
-          savedTab === "image"
-        ) {
-          setActiveTab(savedTab);
-        }
         const savedProjId = window.localStorage.getItem("nawat_last_project_id");
         const matchedProj =
           (savedProjId && res.projects.find((p) => p.id === savedProjId)) ||
@@ -544,6 +541,39 @@ export default function HomePage() {
     setActiveTab("chat");
   }
 
+  function handleStartAssistantChat(assistant: CustomAssistant) {
+    const fresh: ChatThread = {
+      id: makeId("thread"),
+      title: `${assistant.icon} ${assistant.name}`,
+      model: assistant.model || "anthropic/claude-haiku-5.5",
+      systemPrompt: assistant.systemPrompt,
+      assistantId: assistant.id,
+      assistantName: assistant.name,
+      assistantIcon: assistant.icon,
+      assistantSpecialty: assistant.specialty,
+      createdBy: userRole,
+      isPrivate: userRole === "owner",
+      messages: [],
+      updatedAt: nowMs(),
+    };
+    setActiveThread(fresh);
+    setActiveTab("chat");
+    setSidebarOpen(false);
+  }
+
+  function handleSaveAssistant(assistant: CustomAssistant) {
+    const next = saveCustomAssistant(assistant);
+    setAssistants(next);
+    setAssistantModalOpen(false);
+    setEditingAssistant(null);
+    handleStartAssistantChat(assistant);
+  }
+
+  function handleDeleteAssistant(id: string) {
+    if (!window.confirm("هل تريد حذف هذا المساعد المخصص؟")) return;
+    setAssistants(deleteCustomAssistant(id));
+  }
+
   async function handleLogout() {
     await fetch("/api/auth/logout", { method: "POST" });
     router.replace("/login");
@@ -560,7 +590,18 @@ export default function HomePage() {
       {/* Sidebar */}
       <aside className={`sidebar ${sidebarOpen ? "open" : ""}`}>
         <div className="sidebar-header">
-          <div className="brand-group">
+          <Link
+            href="/"
+            className="brand-group"
+            style={{ color: "inherit", textDecoration: "none" }}
+            title="فتح الواجهة الرئيسية (أو اضغط بعجلة الفأرة لفتح تبويب جديد)"
+            onClick={(e) => {
+              if (!e.ctrlKey && !e.metaKey && !e.shiftKey && e.button === 0) {
+                e.preventDefault();
+                handleNewThread();
+              }
+            }}
+          >
             <div className="brand-mark">
               <Sparkles size={18} />
             </div>
@@ -568,7 +609,7 @@ export default function HomePage() {
               <div className="brand-title">نواة AI</div>
               <div className="brand-subtitle">المركز الذكي الخاص</div>
             </div>
-          </div>
+          </Link>
 
           <button
             id="new-quick-chat-btn"
@@ -664,6 +705,23 @@ export default function HomePage() {
             </span>
             <span className="badge-gold">Banana 2.1</span>
           </button>
+
+          <button
+            id="nav-create-assistant-btn"
+            type="button"
+            className="nav-tab-btn"
+            onClick={() => {
+              setEditingAssistant(null);
+              setAssistantModalOpen(true);
+              setSidebarOpen(false);
+            }}
+          >
+            <span className="nav-tab-left">
+              <Bot size={17} className="nav-icon" style={{ color: "var(--accent)" }} />
+              <span>أنشئ المساعد</span>
+            </span>
+            <span className="badge-accent">+ جديد</span>
+          </button>
         </nav>
 
         {/* Instant Archive Search */}
@@ -682,6 +740,66 @@ export default function HomePage() {
 
         {/* Contextual Archive Lists */}
         <div className="sidebar-archive">
+          {/* Custom Specialized Assistants */}
+          {assistants.length > 0 && (
+            <div>
+              <div className="archive-section-header">
+                <span>🤖 مساعدين مخصصين ({assistants.length})</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingAssistant(null);
+                    setAssistantModalOpen(true);
+                  }}
+                  style={{ color: "var(--accent)", fontSize: "11.5px" }}
+                >
+                  + جديد
+                </button>
+              </div>
+              {assistants.map((asst) => (
+                <div
+                  key={asst.id}
+                  className={`archive-item ${
+                    activeTab === "chat" && activeThread.assistantId === asst.id ? "selected" : ""
+                  }`}
+                  onClick={() => handleStartAssistantChat(asst)}
+                  title={asst.specialty}
+                >
+                  <span className="archive-item-title">
+                    {asst.icon} {asst.name}
+                  </span>
+                  <div style={{ display: "inline-flex", gap: "4px" }}>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setEditingAssistant(asst);
+                        setAssistantModalOpen(true);
+                      }}
+                      style={{ color: "var(--text-muted)" }}
+                      aria-label="تعديل المساعد"
+                      title="تعديل"
+                    >
+                      <Pencil size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDeleteAssistant(asst.id);
+                      }}
+                      style={{ color: "var(--text-muted)" }}
+                      aria-label="حذف المساعد"
+                      title="حذف"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
           {/* Assistant Threads Section (Visible to Owner so they can monitor & guide live) */}
           {userRole === "owner" && hasSupabase && (
             <div>
@@ -1108,6 +1226,18 @@ export default function HomePage() {
           open={reportOpen}
           onClose={() => setReportOpen(false)}
           onGoToProjects={() => setActiveTab("projects")}
+        />
+      )}
+
+      {assistantModalOpen && (
+        <CreateAssistantModal
+          open={assistantModalOpen}
+          editingAssistant={editingAssistant}
+          onClose={() => {
+            setAssistantModalOpen(false);
+            setEditingAssistant(null);
+          }}
+          onSave={handleSaveAssistant}
         />
       )}
     </div>

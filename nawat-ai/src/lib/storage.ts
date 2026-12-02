@@ -29,6 +29,10 @@ export interface ChatThread {
   title: string;
   model: string;
   systemPrompt?: string;
+  assistantId?: string;
+  assistantName?: string;
+  assistantIcon?: string;
+  assistantSpecialty?: string;
   createdBy?: "owner" | "assistant";
   isPrivate?: boolean;
   messages: ChatMessage[];
