@@ -16,6 +16,7 @@ import {
 import { UserRole } from "@/lib/auth";
 import { buildApiKeyHeaders } from "@/lib/client-keys";
 import { makeId, nowMs } from "@/lib/id";
+import { CHAT_MODELS } from "@/lib/models";
 import {
   extractDomain,
   isValidHttpUrl,
@@ -153,6 +154,8 @@ export default function ReferencesCollector({
     initialSearch.searchCategory
   );
   const [languageHint, setLanguageHint] = useState(initialSearch.languageHint);
+  const [selectedModel, setSelectedModel] = useState("anthropic/claude-haiku-5.5");
+  const [webSearch, setWebSearch] = useState(true);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [searchSummary, setSearchSummary] = useState(initialSearch.searchSummary);
@@ -255,6 +258,8 @@ export default function ReferencesCollector({
             query: q,
             category: cat,
             languageHint: lang,
+            model: selectedModel,
+            webSearch,
           }),
         });
         const data = await res.json().catch(() => ({}));
@@ -289,7 +294,7 @@ export default function ReferencesCollector({
         setSearching(false);
       }
     },
-    [query, searchCategory, languageHint]
+    [query, searchCategory, languageHint, selectedModel, webSearch]
   );
 
   const savedUrlSet = useMemo(
@@ -600,12 +605,35 @@ export default function ReferencesCollector({
           value={languageHint}
           onChange={(e) => setLanguageHint(e.target.value)}
         />
+        <select
+          id="ref-model-select"
+          className="select-pill"
+          style={{ maxWidth: "230px" }}
+          value={selectedModel}
+          onChange={(e) => setSelectedModel(e.target.value)}
+          aria-label="اختيار موديل الذكاء الاصطناعي للبحث"
+        >
+          {CHAT_MODELS.filter((m) => m.tier !== "image").map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.label}
+            </option>
+          ))}
+        </select>
+        <button
+          id="ref-web-search-toggle"
+          type="button"
+          className={webSearch ? "btn btn-primary" : "btn btn-surface"}
+          style={{ padding: "8px 12px", fontSize: "12.5px" }}
+          onClick={() => setWebSearch((v) => !v)}
+          title="تفعيل أو إيقاف البحث الحي بالإنترنت"
+        >
+          <span>🌐 بحث بالنت</span>
+        </button>
         <button
           type="button"
-          className="btn-primary"
+          className="btn btn-primary"
           disabled={searching || !query.trim()}
           onClick={() => runSearch()}
-          style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
         >
           {searching ? (
             <>
@@ -615,7 +643,7 @@ export default function ReferencesCollector({
           ) : (
             <>
               <Globe size={15} />
-              <span>ابحث بالنت</span>
+              <span>ابحث الآن</span>
             </>
           )}
         </button>

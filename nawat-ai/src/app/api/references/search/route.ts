@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { SESSION_COOKIE_NAME, getSessionRole } from "@/lib/auth";
 import { resolveApiKeys } from "@/lib/keys";
-import { estimateTurnCostUsd } from "@/lib/models";
+import { estimateTurnCostUsd, resolveSmartModel } from "@/lib/models";
 import { extractDomain, isValidHttpUrl, ReferenceCategory } from "@/lib/references";
 
 interface ReferenceCandidate {
@@ -57,7 +57,11 @@ Return ONLY valid JSON (no markdown fences, no extra prose) in this exact shape:
   return { system, user };
 }
 
-function parseJsonItems(raw: string): { summary: string; items: ReferenceCandidate[] } {
+function parseJsonItems(
+  raw: string,
+  fallbackCategory: "all" | ReferenceCategory,
+  fallbackLang: string
+): { summary: string; items: ReferenceCandidate[] } {
   const cleaned = raw
     .trim()
     .replace(/^```(?:json)?\s*/i, "")
@@ -108,6 +112,42 @@ function parseJsonItems(raw: string): { summary: string; items: ReferenceCandida
     });
   }
 
+  // Fallback: extract Markdown links [title](url) or raw URLs if JSON parsing yielded nothing
+  if (items.length === 0 && raw) {
+    const mdRegex = /\[([^\]]{2,140})\]\((https?:\/\/[^\s)]+)\)/g;
+    let match: RegExpExecArray | null;
+    while ((match = mdRegex.exec(raw)) !== null) {
+      const url = match[2].trim();
+      if (!isValidHttpUrl(url) || seen.has(url)) continue;
+      seen.add(url);
+      items.push({
+        title: match[1].trim().slice(0, 180),
+        url,
+        category: fallbackCategory === "all" ? "other" : fallbackCategory,
+        language: fallbackLang,
+        country: "",
+        source: extractDomain(url),
+        note: "رابط مستخرج من نتائج البحث",
+      });
+    }
+
+    const urlRegex = /https?:\/\/[^\s<>"')\]`]+/g;
+    while ((match = urlRegex.exec(raw)) !== null) {
+      const url = match[0].replace(/[.,;:]+$/, "").trim();
+      if (!isValidHttpUrl(url) || seen.has(url)) continue;
+      seen.add(url);
+      items.push({
+        title: extractDomain(url) || "مرجع معماري",
+        url,
+        category: fallbackCategory === "all" ? "other" : fallbackCategory,
+        language: fallbackLang,
+        country: "",
+        source: extractDomain(url),
+        note: "رابط من نتائج البحث",
+      });
+    }
+  }
+
   return { summary, items };
 }
 
@@ -130,6 +170,8 @@ export async function POST(req: NextRequest) {
       query?: string;
       category?: "all" | ReferenceCategory;
       languageHint?: string;
+      model?: string;
+      webSearch?: boolean;
     };
 
     const query = String(body.query || "").trim();
@@ -142,28 +184,51 @@ export async function POST(req: NextRequest) {
         ? body.category
         : "all";
     const languageHint = String(body.languageHint || "").trim();
+    const webSearch = body.webSearch !== false;
+    const requestedModel = typeof body.model === "string" && body.model.trim()
+      ? body.model.trim()
+      : DEFAULT_MODEL;
+    const { resolvedModel } = resolveSmartModel({
+      requestedModel,
+      promptText: query,
+      hasImages: false,
+      hasLargeAttachment: false,
+    });
+    const activeModel =
+      resolvedModel === "google/gemini-nano-banana-2.1" ? DEFAULT_MODEL : resolvedModel;
 
     const { system, user } = buildSearchPrompt({ query, category, languageHint });
 
-    const orRes = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${keys.openrouterKey}`,
-        "Content-Type": "application/json",
-        "HTTP-Referer": "https://nawat-ai-chi.vercel.app",
-        "X-Title": "Nawat AI References",
-      },
-      body: JSON.stringify({
-        model: DEFAULT_MODEL,
+    const callOpenRouter = async (modelId: string, usePlugin: boolean) => {
+      const payload: Record<string, unknown> = {
+        model: modelId,
         messages: [
           { role: "system", content: system },
           { role: "user", content: user },
         ],
-        plugins: [{ id: "web", max_results: 8 }],
         temperature: 0.2,
         max_tokens: 1800,
-      }),
-    });
+      };
+      if (usePlugin) {
+        payload.plugins = [{ id: "web", max_results: 8 }];
+      }
+      return fetch("https://openrouter.ai/api/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${keys.openrouterKey}`,
+          "Content-Type": "application/json",
+          "HTTP-Referer": "https://nawat-ai-chi.vercel.app",
+          "X-Title": "Nawat AI References",
+        },
+        body: JSON.stringify(payload),
+      });
+    };
+
+    let orRes = await callOpenRouter(activeModel, webSearch);
+    if (!orRes.ok && webSearch) {
+      // Fallback: try :online suffix without plugins
+      orRes = await callOpenRouter(`${activeModel}:online`, false);
+    }
 
     if (!orRes.ok) {
       const errText = (await orRes.text()).slice(0, 220);
@@ -188,7 +253,7 @@ export async function POST(req: NextRequest) {
 
     const msg = data.choices?.[0]?.message;
     const rawContent = String(msg?.content || "");
-    const { summary, items } = parseJsonItems(rawContent);
+    const { summary, items } = parseJsonItems(rawContent, category, languageHint);
 
     // Also append any web citations returned by OpenRouter that weren't already in items
     const existingUrls = new Set(items.map((i) => i.url));
@@ -210,12 +275,12 @@ export async function POST(req: NextRequest) {
 
     const promptTokens = Number(data.usage?.prompt_tokens || 0);
     const completionTokens = Number(data.usage?.completion_tokens || 0);
-    const costUsd = estimateTurnCostUsd(DEFAULT_MODEL, promptTokens, completionTokens);
+    const costUsd = estimateTurnCostUsd(activeModel, promptTokens, completionTokens);
 
     return NextResponse.json({
-      summary,
+      summary: summary || (items.length > 0 ? `تم العثور على ${items.length} روابط مرجعية.` : ""),
       items,
-      model: DEFAULT_MODEL,
+      model: activeModel,
       costUsd,
     });
   } catch (err) {
